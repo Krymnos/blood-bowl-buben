@@ -60,11 +60,21 @@ export function staffValue(t: Team) {
   )
 }
 
+export const LOW_COST_LINEMEN = 'Low Cost Linemen'
+
+/** TV counts everyone. CTV leaves out players missing the next game and, for
+ *  teams with Low Cost Linemen (Ogre, Snotling), the base cost of Lineman
+ *  players (their advancements still count). */
 export function teamValue(t: Team, players: Player[]) {
   const roster = players.filter(onRoster)
   const tv = roster.reduce((s, p) => s + playerValue(p, t.rosterId), 0) + staffValue(t)
-  const missing = roster.filter((p) => p.missNextGame).reduce((s, p) => s + playerValue(p, t.rosterId), 0)
-  return { tv, ctv: tv - missing }
+  const lowCost = !!getRoster(t.rosterId)?.specialRules.includes(LOW_COST_LINEMEN)
+  const notCounted = roster.reduce((s, p) => {
+    if (p.missNextGame) return s + playerValue(p, t.rosterId)
+    const pos = getPositional(t.rosterId, p.position)
+    return lowCost && pos && isLineman(pos) ? s + pos.cost : s
+  }, 0)
+  return { tv, ctv: tv - notCounted }
 }
 
 export interface Warning {
