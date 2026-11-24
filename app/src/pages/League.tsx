@@ -15,6 +15,7 @@ import { fmtMonth, monthDate, parseLeagueSheet, type SheetParse } from '../logic
 import LeagueSettings, { LeagueJoin } from '../components/LeagueAccount'
 import { Badge, Button, Card, Empty, Field, H2, inputCls, NumberInput, Page, Sheet, useSettings } from '../components/ui'
 import { PlayerRow } from './TeamPage'
+import { SkillChip } from './PlayerPage'
 import { BOARDS } from './Stats'
 
 type Tab = 'table' | 'results' | 'teams' | 'leaders' | 'admin'
@@ -899,14 +900,10 @@ export function LeaguePlayerPage() {
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
           {pr.baseSkills.map((s) => (
-            <span key={s} className="rounded-lg bg-white/10 px-2 py-1 text-white/80">
-              {s}
-            </span>
+            <SkillChip key={s} name={s} />
           ))}
           {pr.gainedSkills.map((s) => (
-            <span key={s} className="rounded-lg bg-gold/20 px-2 py-1 font-semibold text-gold">
-              {s}
-            </span>
+            <SkillChip key={s} name={s} gained />
           ))}
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">

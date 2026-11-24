@@ -177,7 +177,7 @@ export default function PlayerPage() {
   )
 }
 
-function SkillChip({ name, gained }: { name: string; gained?: boolean }) {
+export function SkillChip({ name, gained }: { name: string; gained?: boolean }) {
   const url = skillUrl(name)
   const elite = findSkill(name)?.elite
   return (
