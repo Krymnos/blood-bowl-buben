@@ -6,7 +6,7 @@ import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, getRedirectResult, signInWithEmailAndPassword, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User } from 'firebase/auth'
 import {
   collection, collectionGroup, connectFirestoreEmulator, deleteDoc, deleteField, doc, getDocFromServer, getDocsFromServer, initializeFirestore, onSnapshot, persistentLocalCache,
-  persistentMultipleTabManager, serverTimestamp, setDoc, updateDoc, writeBatch, type DocumentData, type QuerySnapshot, type Timestamp,
+  persistentMultipleTabManager, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, type DocumentData, type QuerySnapshot, type Timestamp,
 } from 'firebase/firestore'
 import { firebaseConfig } from '../league.config'
 
@@ -106,21 +106,28 @@ export function watchRequests(cb: (rows: RequestRow[]) => void, onError: (e: Err
 
 // ---------- participant list (admin writes, every signed-in user reads: the join form needs it) ----------
 
-export interface Participant { id: string; coach: string; team: string; rosterId?: string; uid?: string }
+/**
+ * One entry per team in the league (a coach with two teams has two). `sheetName`: the name this entry has in the
+ * old league sheet, e.g. "Max (B)" (remembered by the sheet import). `createdAt` orders a coach's entries.
+ */
+export interface Participant { id: string; coach: string; team: string; rosterId?: string; uid?: string; sheetName?: string; createdAt?: number }
 export function watchParticipants(cb: (rows: Participant[]) => void, onError: (e: Error) => void) {
   return onSnapshot(
     collection(fs, 'participants'),
     (s) =>
       cb(s.docs.map((d) => {
         const x = d.data()
-        return { id: d.id, coach: x.coach, team: x.team ?? '', rosterId: x.rosterId || undefined, uid: x.uid || undefined }
+        return {
+          id: d.id, coach: x.coach, team: x.team ?? '', rosterId: x.rosterId || undefined, uid: x.uid || undefined, sheetName: x.sheetName || undefined,
+          createdAt: ms(x.createdAt),
+        }
       })),
     onError,
   )
 }
-export async function putParticipant(p: { id?: string; coach: string; team: string; rosterId?: string }) {
+export async function putParticipant(p: { id?: string; coach: string; team: string; rosterId?: string; sheetName?: string }) {
   const ref = p.id ? doc(fs, 'participants', p.id) : doc(collection(fs, 'participants'))
-  const data = { coach: p.coach, team: p.team, rosterId: p.rosterId ?? '' }
+  const data = { coach: p.coach, team: p.team, rosterId: p.rosterId ?? '', sheetName: p.sheetName ?? '' }
   await (p.id ? updateDoc(ref, data) : setDoc(ref, { ...data, createdAt: serverTimestamp() }))
 }
 export const deleteParticipant = (id: string) => deleteDoc(doc(fs, 'participants', id))
@@ -167,15 +174,59 @@ export async function putResult(r: Omit<LeagueResult, 'id'> & { id?: string }) {
 export const deleteResult = (id: string) => deleteDoc(doc(fs, 'results', id))
 /** A new participant id (so an import can reference entries before they are written). */
 export const newParticipantId = () => doc(collection(fs, 'participants')).id
-/** League-sheet import in one go: new participants, results to write (by id) and results to delete. */
-export async function importSheet(participants: { id: string; coach: string; uid?: string }[], results: LeagueResult[], remove: string[]) {
+/**
+ * League-sheet import in one go: new participants, sheet names remembered on existing entries, results to write
+ * (by id) and results to delete.
+ */
+export async function importSheet(
+  participants: { id: string; coach: string; uid?: string; sheetName?: string }[],
+  results: LeagueResult[],
+  remove: string[],
+  sheetNames: { id: string; sheetName: string }[] = [],
+) {
   await commitInChunks([
     ...participants.map((p) => (b: ReturnType<typeof writeBatch>) =>
-      b.set(doc(fs, 'participants', p.id), { coach: p.coach, team: '', rosterId: '', ...(p.uid ? { uid: p.uid } : {}), createdAt: serverTimestamp() })),
+      b.set(doc(fs, 'participants', p.id), {
+        coach: p.coach, team: '', rosterId: '', ...(p.uid ? { uid: p.uid } : {}), ...(p.sheetName ? { sheetName: p.sheetName } : {}), createdAt: serverTimestamp(),
+      })),
+    ...sheetNames.map((p) => (b: ReturnType<typeof writeBatch>) => b.update(doc(fs, 'participants', p.id), { sheetName: p.sheetName })),
     ...results.map(({ id, ...r }) => (b: ReturnType<typeof writeBatch>) => b.set(doc(fs, 'results', id), resultDoc(r))),
     ...remove.map((id) => (b: ReturnType<typeof writeBatch>) => b.delete(doc(fs, 'results', id))),
   ])
 }
+
+// ---------- admin fixes to a coach's game (members read; the owner's phone takes them over, then deletes them) ----------
+
+/** Who the opponent was, as the admin corrected it: replaces the record's name, coach, roster, links and game number. */
+export interface FixOpponent { name: string; coach: string; rosterId: string; pid?: string; ref?: { uid: string; teamId: number }; nr?: number }
+export interface MatchFix {
+  /** `<uid>_<matchId>` */
+  id: string
+  uid: string
+  matchId: number
+  opponent?: FixOpponent
+  score?: { us: number; them: number }
+  createdAt?: number
+}
+const toFix = (id: string, x: DocumentData): MatchFix => ({
+  id, uid: x.uid, matchId: x.matchId, createdAt: ms(x.createdAt),
+  ...(x.opponent ? { opponent: x.opponent as FixOpponent } : {}),
+  ...(x.score ? { score: x.score as MatchFix['score'] } : {}),
+})
+export const fixId = (uid: string, matchId: number) => `${uid}_${matchId}`
+export function watchFixes(cb: (rows: MatchFix[]) => void, onError: (e: Error) => void) {
+  return onSnapshot(collection(fs, 'fixes'), (s) => cb(s.docs.map((d) => toFix(d.id, d.data()))), onError)
+}
+export async function fetchOwnFixes(uid: string): Promise<MatchFix[]> {
+  const s = await getDocsFromServer(query(collection(fs, 'fixes'), where('uid', '==', uid)))
+  return s.docs.map((d) => toFix(d.id, d.data()))
+}
+export async function putFix(f: Omit<MatchFix, 'id' | 'createdAt'>) {
+  await setDoc(doc(fs, 'fixes', fixId(f.uid, f.matchId)), {
+    uid: f.uid, matchId: f.matchId, ...(f.opponent ? { opponent: f.opponent } : {}), ...(f.score ? { score: f.score } : {}), createdAt: serverTimestamp(),
+  })
+}
+export const deleteFix = (id: string) => deleteDoc(doc(fs, 'fixes', id))
 
 // ---------- league data (read) ----------
 

@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { db } from '../db'
 import { computeStats, resultOf, teamRecord, type PlayerStats } from '../logic/stats'
 import { gp } from '../logic/format'
+import { useLeague } from '../logic/league'
+import { keyLabel, looseName, resolveOpponent, resolver, teamKey } from '../logic/leagueTable'
 import { Card, Empty, H2, Page, useSettings } from '../components/ui'
 
 export const BOARDS: { key: keyof PlayerStats; label: string; icon: string }[] = [
@@ -24,6 +26,7 @@ export const BOARDS: { key: keyof PlayerStats; label: string; icon: string }[] =
 export default function Stats() {
   const nav = useNavigate()
   const settings = useSettings()
+  const L = useLeague()
   const teams = useLiveQuery(() => db.teams.toArray(), [])
   const [teamId, setTeamId] = useState<number | null>(null)
   const tid = teamId ?? teams?.[0]?.id
@@ -66,10 +69,16 @@ export default function Stats() {
     events.filter((e) => e.type === type && e.label).forEach((e) => t.set(e.label!, (t.get(e.label!) ?? 0) + 1))
     return [...t.entries()].sort((a, b) => b[1] - a[1])
   }
-  const h2h = new Map<string, { w: number; d: number; l: number }>()
+  // head to head per opponent team: the league's team when the league knows it, else the picked link or the typed name
+  const res = L.data && L.user ? resolver(L.data) : undefined
+  const h2h = new Map<string, { w: number; d: number; l: number; name: string }>()
   done.forEach((m) => {
-    const k = m.opponent.coach || m.opponent.name || '?'
-    const x = h2h.get(k) ?? { w: 0, d: 0, l: 0 }
+    const o = m.opponent
+    const lk = res ? resolveOpponent({ uid: L.user!.uid, match: m }, L.data!, res).key : null
+    const k = lk ?? (o.ref ? teamKey(o.ref) : o.pid ? `#${o.pid}` : looseName(o.name) || looseName(o.coach) || '?')
+    const named = lk ? keyLabel(L.data!, lk) : { name: o.name, coach: o.coach }
+    const name = named.name && named.coach && named.name !== named.coach ? `${named.name} (${named.coach})` : named.name || named.coach || '?'
+    const x = h2h.get(k) ?? { w: 0, d: 0, l: 0, name }
     const r = resultOf(m)
     if (r === 'W') x.w++
     else if (r === 'L') x.l++
@@ -138,7 +147,7 @@ export default function Stats() {
           <H2>Head to head</H2>
           <Card className="space-y-1 text-sm">
             {[...h2h.entries()].map(([k, x]) => (
-              <Rec key={k} k={k} v={`${x.w}W ${x.d}D ${x.l}L`} />
+              <Rec key={k} k={x.name} v={`${x.w}W ${x.d}D ${x.l}L`} />
             ))}
           </Card>
         </>

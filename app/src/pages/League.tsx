@@ -4,10 +4,13 @@ import { getRoster, ROSTERS } from '../rules/data'
 import { LEVEL_NAMES, STAT_LABEL } from '../rules/sevens'
 import type { Stat } from '../rules/types'
 import {
-  approve, deleteParticipant, deleteResult, importSheet, linkParticipant, newParticipantId, reject, removeMember, saveParticipant, saveResult, setLeagueTeam, startData, useLeague,
-  type LeagueData, type LeagueResult, type LeagueTeam, type Participant,
+  approve, deleteParticipant, deleteResult, dropFix, importSheet, linkParticipant, newParticipantId, reject, removeMember, saveFix, saveParticipant, saveResult, setLeagueTeam, startData,
+  useLeague, type FixOpponent, type LeagueData, type LeagueMatch, type LeagueResult, type LeagueTeam, type Participant,
 } from '../logic/league'
-import { findTeam, headToHead, isPaper, leagueGames, leaguePlayers, leagueTable, paperTeams, participantTeam, teamKey, type LeagueGame, type PaperTeam } from '../logic/leagueTable'
+import {
+  entryLabel, findTeam, headToHead, isPaper, keyLabel, leagueGames, leaguePlayers, leagueTable, opponentEntries, ordinal, paperTeams, participantTeam, teamKey, type LeagueGame,
+  type PaperTeam,
+} from '../logic/leagueTable'
 import { fmtTarget, playerValue, profile, statDelta, teamValue } from '../logic/team'
 import { computeStats, teamRecord } from '../logic/stats'
 import { fmtDate, gp } from '../logic/format'
@@ -142,7 +145,7 @@ function sideOf(data: LeagueData, key: string | null, paper?: { name: string; co
 }
 export const gameDate = (g: LeagueGame) => (g.result?.month && !g.records.length ? fmtMonth(g.result.month) : fmtDate(g.date))
 
-function GameCard({ g, data, onPaper, onEdit }: { g: LeagueGame; data: LeagueData; onPaper?: (key: string) => void; onEdit?: (r: LeagueResult) => void }) {
+function GameCard({ g, data, onPaper, onEdit, onFix }: { g: LeagueGame; data: LeagueData; onPaper?: (key: string) => void; onEdit?: (r: LeagueResult) => void; onFix?: (g: LeagueGame) => void }) {
   const nav = useNavigate()
   const a = sideOf(data, g.a, g.paperA)
   const b = sideOf(data, g.b, g.paper)
@@ -169,7 +172,8 @@ function GameCard({ g, data, onPaper, onEdit }: { g: LeagueGame; data: LeagueDat
       </div>
       <div className="mt-1 flex flex-wrap justify-between gap-1 text-[11px] text-white/40">
         <span>
-          {gameDate(g)} · CAS {g.cas.a}–{g.cas.b}
+          {gameDate(g)}
+          {g.nr && g.b ? ` · ${ordinal(g.nr)} game` : ''} · CAS {g.cas.a}–{g.cas.b}
         </span>
         <span>
           {!g.b
@@ -185,8 +189,19 @@ function GameCard({ g, data, onPaper, onEdit }: { g: LeagueGame; data: LeagueDat
               Edit
             </button>
           )}
+          {g.records.length > 0 && onFix && (
+            <button className="ml-2 text-gold" onClick={() => onFix(g)}>
+              Fix
+            </button>
+          )}
         </span>
       </div>
+      {g.note && <div className="mt-1 text-xs text-amber-300">⚠️ {g.note}</div>}
+      {g.records.some((r) => r.fix) && (
+        <div className="mt-1 text-[11px] text-white/50">
+          ✎ Fixed by the admin; {g.records.filter((r) => r.fix).map((r) => data.coachName[r.uid] ?? '?').join(' and ')}’s phone takes it over at its next sync.
+        </div>
+      )}
       {g.mismatch && <div className="mt-1 text-xs text-red-300">⚠️ {g.mismatch}. Fix the score in one of the match records.</div>}
       {ms && (
         <div className="mt-1 text-xs text-red-300">
@@ -201,11 +216,13 @@ function ResultsTab({ data, games }: { data: LeagueData; games: LeagueGame[] }) 
   const L = useLeague()
   const [paper, setPaper] = useState<string>()
   const [edit, setEdit] = useState<Partial<LeagueResult>>()
-  const flagged = games.filter((g) => g.mismatch || g.maybeSame)
+  const [fix, setFix] = useState<LeagueGame>()
+  const flagged = games.filter((g) => g.mismatch || g.maybeSame || g.note)
   return (
     <>
       <PaperSheet data={data} games={games} paperKey={paper} onClose={() => setPaper(undefined)} />
       {L.isAdmin && <ResultSheet data={data} r={edit} onClose={() => setEdit(undefined)} />}
+      {L.isAdmin && <FixSheet data={data} g={fix} onClose={() => setFix(undefined)} />}
       {L.isAdmin && (
         <div className="flex items-center justify-between gap-2 px-1">
           <span className="text-[11px] text-white/40">For games where neither coach uses the app.</span>
@@ -215,11 +232,103 @@ function ResultsTab({ data, games }: { data: LeagueData; games: LeagueGame[] }) 
         </div>
       )}
       {!games.length && <Empty>No finished games published yet.</Empty>}
-      {flagged.length > 0 && <div className="px-1 text-xs text-red-300">⚠️ {flagged.length} game{flagged.length > 1 ? 's' : ''} recorded differently: see below.</div>}
+      {flagged.length > 0 && <div className="px-1 text-xs text-red-300">⚠️ {flagged.length} game{flagged.length > 1 ? 's' : ''} to check: see below.</div>}
       {games.map((g) => (
-        <GameCard key={g.id} g={g} data={data} onPaper={setPaper} onEdit={L.isAdmin ? setEdit : undefined} />
+        <GameCard key={g.id} g={g} data={data} onPaper={setPaper} onEdit={L.isAdmin ? setEdit : undefined} onFix={L.isAdmin ? setFix : undefined} />
       ))}
     </>
+  )
+}
+
+type FixForm = { opp: string; nr: number; us: number; them: number }
+/**
+ * Admin: correct coaches' records of a game (opponent, game number, score), e.g. a typo'd opponent that doesn't count.
+ * The league uses the fix at once; the coach's phone takes it over at its next sync (then it's in their own data too).
+ */
+function FixSheet({ data, g, onClose }: { data: LeagueData; g?: LeagueGame; onClose: () => void }) {
+  const [forms, setForms] = useState<Record<string, FixForm>>({})
+  const [busy, setBusy] = useState(false)
+  const id = (r: LeagueMatch) => `${r.uid}_${r.match.id}`
+  // the opponent option a record is linked to now ('' = as typed, not linked)
+  const current = (r: LeagueMatch) => {
+    const o = r.match.opponent
+    const es = opponentEntries(data, r.uid)
+    return (o.pid && es.find((e) => e.pid === o.pid)?.key) || (o.ref && es.find((e) => e.ref && teamKey(e.ref) === teamKey(o.ref!))?.key) || ''
+  }
+  const initial = (r: LeagueMatch): FixForm => ({ opp: current(r), nr: r.match.opponent.nr ?? g?.nr ?? 1, us: r.match.score.us, them: r.match.score.them })
+  useEffect(() => setForms(Object.fromEntries((g?.records ?? []).map((r) => [id(r), initial(r)]))), [g])
+  const save = async () => {
+    setBusy(true)
+    try {
+      for (const r of g?.records ?? []) {
+        const f = forms[id(r)]
+        const i = initial(r)
+        if (!f || (f.opp === i.opp && f.nr === i.nr && f.us === i.us && f.them === i.them)) continue
+        const o = r.match.opponent
+        const e = opponentEntries(data, r.uid).find((x) => x.key === f.opp)
+        const opponent: FixOpponent = e
+          ? { name: e.name, coach: e.coach, rosterId: e.rosterId || o.rosterId, ...(e.pid ? { pid: e.pid } : {}), ...(e.ref ? { ref: e.ref } : {}), nr: f.nr }
+          : { name: o.name, coach: o.coach, rosterId: o.rosterId, ...(o.pid ? { pid: o.pid } : {}), ...(o.ref ? { ref: o.ref } : {}), nr: f.nr }
+        await saveFix({ uid: r.uid, matchId: r.match.id, opponent, score: { us: f.us, them: f.them } })
+      }
+      onClose()
+    } catch (e) {
+      alert((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet open={!!g} onClose={onClose} title="Fix a game">
+      <div className="space-y-4">
+        {g?.records.map((r) => {
+          const f = forms[id(r)] ?? initial(r)
+          const set = (patch: Partial<FixForm>) => setForms({ ...forms, [id(r)]: { ...f, ...patch } })
+          const own = findTeam(data, teamKey({ uid: r.uid, teamId: r.match.teamId }))
+          return (
+            <Card key={id(r)} className="space-y-2">
+              <div className="text-sm">
+                <b>{data.coachName[r.uid] ?? '?'}</b>’s record: {own?.team.name ?? '?'} vs “{r.match.opponent.name || r.match.opponent.coach}”
+                <span className="text-white/40"> · {fmtDate(r.match.date)}</span>
+              </div>
+              <Field label="Opponent">
+                <select className={inputCls} value={f.opp} onChange={(e) => set({ opp: e.target.value })}>
+                  <option value="">as typed: {r.match.opponent.name || r.match.opponent.coach || '–'}</option>
+                  {opponentEntries(data, r.uid).map((e) => (
+                    <option key={e.key} value={e.key}>
+                      {e.name}
+                      {e.coach && e.coach !== e.name ? ` (${e.coach})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="grid grid-cols-3 gap-2">
+                <Field label="Game no.">
+                  <NumberInput value={f.nr} onChange={(v) => set({ nr: Math.max(1, v) })} />
+                </Field>
+                <Field label="Their score">
+                  <NumberInput value={f.us} onChange={(v) => set({ us: v })} />
+                </Field>
+                <Field label="Opp. score">
+                  <NumberInput value={f.them} onChange={(v) => set({ them: v })} />
+                </Field>
+              </div>
+              {r.fix && (
+                <button className="text-xs text-red-300" disabled={busy} onClick={() => confirm('Undo the fix? (Only before their phone took it over.)') && dropFix(r.fix!.id).then(onClose)}>
+                  Undo the pending fix
+                </button>
+              )}
+            </Card>
+          )
+        })}
+        <Button className="w-full" disabled={busy} onClick={save}>
+          Save fix
+        </Button>
+        <div className="text-[11px] leading-relaxed text-white/40">
+          “Their score” is the score of the coach who logged the record. The league uses the fix at once; the coach’s phone takes it over at its next sync, so it’s in their own data too.
+        </div>
+      </div>
+    </Sheet>
   )
 }
 
@@ -352,10 +461,10 @@ function PickLeagueTeam({ data }: { data: LeagueData }) {
   return (
     <Card className="space-y-2 border-gold/40">
       <div className="text-sm">
-        Which of your teams plays in the league as <b>{p.team || p.coach}</b>?
+        Which of your teams plays in the league as <b>{entryLabel(p)}</b>?
       </div>
       {data.teams
-        .filter((t) => t.uid === me)
+        .filter((t) => t.uid === me && !data.participants.some((x) => x.id !== p.id && x.uid === me && participantTeam(data, x).team === t))
         .map((t) => (
           <Button key={t.team.id} variant="soft" className="w-full" disabled={busy} onClick={() => (setBusy(true), setLeagueTeam(t.team.id, p.id).finally(() => setBusy(false)))}>
             {t.team.name}
@@ -466,12 +575,12 @@ function LeadersTab({ data, games }: { data: LeagueData; games: LeagueGame[] }) 
       })}
       {h2h.length > 0 && (
         <>
-          <H2>Head to head (coaches)</H2>
+          <H2>Head to head (teams)</H2>
           <Card className="space-y-1 text-sm">
             {h2h.map((x) => (
               <div key={`${x.a}|${x.b}`} className="flex justify-between gap-2">
                 <span className="truncate">
-                  {data.coachName[x.a] ?? '?'} <span className="text-white/40">vs</span> {data.coachName[x.b] ?? '?'}
+                  {keyLabel(data, x.a).name} <span className="text-white/40">vs</span> {keyLabel(data, x.b).name}
                 </span>
                 <span className="shrink-0 font-semibold tabular-nums">
                   {x.w}-{x.d}-{x.l} <span className="text-xs font-normal text-white/40">TD {x.tdFor}:{x.tdAgainst}</span>
@@ -618,6 +727,9 @@ function ParticipantSheet({ data, p, onClose }: { data: LeagueData; p?: Partial<
     }
   }
   const coach = (f.coach ?? '').trim()
+  const norm = (x: string) => x.trim().toLowerCase()
+  // a coach with several teams needs a team name on each entry, or they can't be told apart
+  const twins = data.participants.filter((x) => x.id !== p?.id && coach && norm(x.coach) === norm(coach))
   return (
     <Sheet open={!!p} onClose={onClose} title={p?.id ? 'Participant' : 'Add participant'}>
       <div className="space-y-3">
@@ -627,6 +739,12 @@ function ParticipantSheet({ data, p, onClose }: { data: LeagueData; p?: Partial<
         <Field label="Team name">
           <input className={inputCls} placeholder="Team name" maxLength={60} value={f.team ?? ''} onChange={(e) => setF({ ...f, team: e.target.value })} />
         </Field>
+        {twins.length > 0 && (
+          <div className="text-xs text-amber-300">
+            {coach} has {twins.length + 1} entries (one per team): {twins.map(entryLabel).join(', ')}.{' '}
+            {!(f.team ?? '').trim() || twins.some((x) => !x.team) ? 'Give each a team name, so they can be told apart.' : ''}
+          </div>
+        )}
         <Field label="Roster">
           <select className={inputCls} value={f.rosterId ?? ''} onChange={(e) => setF({ ...f, rosterId: e.target.value || undefined })}>
             <option value="">–</option>
@@ -649,7 +767,14 @@ function ParticipantSheet({ data, p, onClose }: { data: LeagueData; p?: Partial<
             </select>
           </Field>
         )}
-        <Button className="w-full" disabled={busy || !coach} onClick={() => run(() => saveParticipant({ id: p?.id, coach, team: (f.team ?? '').trim(), rosterId: f.rosterId }))}>
+        <Field label="Name in the league sheet (optional)">
+          <input className={inputCls} placeholder="as in the sheet, if not the coach name" maxLength={40} value={f.sheetName ?? ''} onChange={(e) => setF({ ...f, sheetName: e.target.value })} />
+        </Field>
+        <Button
+          className="w-full"
+          disabled={busy || !coach}
+          onClick={() => run(() => saveParticipant({ id: p?.id, coach, team: (f.team ?? '').trim(), rosterId: f.rosterId, sheetName: (f.sheetName ?? '').trim() }))}
+        >
           Save
         </Button>
         {p?.id && (
@@ -663,7 +788,7 @@ function ParticipantSheet({ data, p, onClose }: { data: LeagueData; p?: Partial<
           </Button>
         )}
         <div className="text-[11px] leading-relaxed text-white/40">
-          Games other coaches logged with this team name (or coach name) count against this entry. Once linked to a coach in the app, they count for their team.
+          One entry per team: a coach with two teams has two entries. Games other coaches logged with this team name (or coach name) count against this entry. Once linked to a coach in the app, they count for their team.
         </div>
       </div>
     </Sheet>
@@ -678,43 +803,73 @@ function ImportSheet({ data, open, onClose }: { data: LeagueData; open: boolean;
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string>()
+  // sheet name (normalized) → participant id or 'new', where the admin changed the suggestion
+  const [choice, setChoice] = useState<Record<string, string>>({})
   useEffect(() => {
-    if (open) (setText(''), setDone(undefined))
+    if (open) (setText(''), setDone(undefined), setChoice({}))
   }, [open])
   const parsed: SheetParse | undefined = useMemo(() => (text.trim() ? parseLeagueSheet(text) : undefined), [text])
   const norm = (x: string) => x.trim().toLowerCase()
-  const byCoach = new Map(data.participants.map((p) => [norm(p.coach), p]))
-  const fresh = parsed?.coaches.filter((c) => !byCoach.has(norm(c))) ?? []
+  const byId = new Map(data.participants.map((p) => [p.id, p]))
+  // which entry a sheet name is: the one with that sheet name, else the only entry of a coach with that name
+  const auto = (name: string) => {
+    const bySheet = data.participants.filter((p) => p.sheetName && norm(p.sheetName) === norm(name))
+    if (bySheet.length === 1) return bySheet[0].id
+    const byCoach = data.participants.filter((p) => norm(p.coach) === norm(name))
+    return byCoach.length === 1 ? byCoach[0].id : 'new'
+  }
+  const mapping = new Map((parsed?.coaches ?? []).map((c) => [c, choice[norm(c)] ?? auto(c)]))
+  const fresh = [...mapping].filter(([, v]) => v === 'new').map(([c]) => c)
+  const picked = [...mapping.values()].filter((v) => v !== 'new')
+  const twice = picked.filter((v, i) => picked.indexOf(v) !== i)
+  // sheet names to remember on existing entries (when the entry isn't simply the coach of that name)
+  const remember = [...mapping].filter(([c, v]) => {
+    const p = byId.get(v)
+    return p && norm(p.coach) !== norm(c) && norm(p.sheetName ?? '') !== norm(c)
+  })
   // a new entry whose name is exactly one member's coach name (not on the list yet) is linked to them
   const linkTo = (coach: string) => {
     const ms = data.members.filter((m) => norm(m.coach) === norm(coach) && !data.participants.some((p) => p.uid === m.uid))
     return ms.length === 1 ? ms[0] : undefined
   }
   const linkedNew = fresh.filter((c) => linkTo(c))
-  // what the table will look like: how many of the sheet's games coaches already logged in the app
-  const preview = useMemo(() => {
+  const toResults = (pid: (name: string) => string): LeagueResult[] =>
+    (parsed?.games ?? []).map((g) => {
+      const a = pid(g.a)
+      const b = pid(g.b)
+      return { id: `sheet-${g.month}-${[a, b].sort().join('-')}`, a, b, score: { a: g.sa, b: g.sb }, date: monthDate(g.month), month: g.month, source: 'sheet' }
+    })
+  // what the import will change, before anything is written
+  const preview = (() => {
     if (!parsed) return undefined
-    const ids = new Map(parsed.coaches.map((c) => [norm(c), byCoach.get(norm(c))?.id ?? `new:${norm(c)}`]))
-    const results = parsed.games.map((g, i): LeagueResult => ({ id: `preview${i}`, a: ids.get(norm(g.a))!, b: ids.get(norm(g.b))!, score: { a: g.sa, b: g.sb }, date: monthDate(g.month), month: g.month, source: 'sheet' }))
+    const rs = toResults((c) => (mapping.get(c) === 'new' ? `new:${norm(c)}` : mapping.get(c)!))
+    const existing = new Map(data.results.map((r) => [r.id, r]))
+    const keep = new Set(rs.map((r) => r.id))
+    const added = rs.filter((r) => !existing.has(r.id)).length
+    const changed = rs.filter((r) => {
+      const x = existing.get(r.id)
+      return x && (x.a !== r.a ? x.score.a !== r.score.b || x.score.b !== r.score.a : x.score.a !== r.score.a || x.score.b !== r.score.b)
+    }).length
+    const removed = data.results.filter((x) => x.source === 'sheet' && parsed.months.includes(x.month ?? '') && !keep.has(x.id)).length
     const participants = [...data.participants, ...fresh.map((c) => ({ id: `new:${norm(c)}`, coach: c, team: '', uid: linkTo(c)?.uid }))]
-    const gs = leagueGames({ ...data, participants, results: [...data.results.filter((x) => x.source !== 'sheet' || !parsed.months.includes(x.month ?? '')), ...results] })
-    return { inApp: gs.filter((g) => g.result?.id.startsWith('preview') && g.records.length).length, unsure: gs.filter((g) => g.result?.id.startsWith('preview') && g.maybeSame).length }
-  }, [parsed, data])
+    const gs = leagueGames({ ...data, participants, results: [...data.results.filter((x) => x.source !== 'sheet' || !parsed.months.includes(x.month ?? '')), ...rs.map((r) => ({ ...r, id: `preview:${r.id}` }))] })
+    return {
+      added, changed, removed,
+      inApp: gs.filter((g) => g.result?.id.startsWith('preview') && g.records.length).length,
+      unsure: gs.filter((g) => g.result?.id.startsWith('preview') && g.maybeSame).length,
+    }
+  })()
   const go = async () => {
     if (!parsed) return
     setBusy(true)
     try {
       const added = await Promise.all(fresh.map(async (coach) => ({ id: await newParticipantId(), coach, uid: linkTo(coach)?.uid })))
-      const pid = new Map([...data.participants.map((p) => [norm(p.coach), p.id] as const), ...added.map((p) => [norm(p.coach), p.id] as const)])
-      const results: LeagueResult[] = parsed.games.map((g) => {
-        const a = pid.get(norm(g.a))!
-        const b = pid.get(norm(g.b))!
-        return { id: `sheet-${g.month}-${[a, b].sort().join('-')}`, a, b, score: { a: g.sa, b: g.sb }, date: monthDate(g.month), month: g.month, source: 'sheet' }
-      })
+      const ids = new Map(added.map((p) => [norm(p.coach), p.id]))
+      const results = toResults((c) => (mapping.get(c) === 'new' ? ids.get(norm(c))! : mapping.get(c)!))
       const keep = new Set(results.map((x) => x.id))
       const remove = data.results.filter((x) => x.source === 'sheet' && parsed.months.includes(x.month ?? '') && !keep.has(x.id)).map((x) => x.id)
-      await importSheet(added, results, remove)
-      setDone(`Imported: ${added.length} new coach${added.length === 1 ? '' : 'es'}, ${results.length} results${remove.length ? `, ${remove.length} removed` : ''}.`)
+      await importSheet(added, results, remove, remember.map(([c, id]) => ({ id, sheetName: c })))
+      setDone(`Imported: ${added.length} new entr${added.length === 1 ? 'y' : 'ies'}, ${results.length} results${remove.length ? `, ${remove.length} removed` : ''}.`)
     } catch (e) {
       alert((e as Error).message)
     } finally {
@@ -722,6 +877,7 @@ function ImportSheet({ data, open, onClose }: { data: LeagueData; open: boolean;
     }
   }
   const perMonth = parsed?.months.map((m) => `${fmtMonth(m)}: ${parsed.games.filter((g) => g.month === m).length}`).join(' · ')
+  const entries = [...data.participants].sort((a, b) => a.coach.localeCompare(b.coach) || a.team.localeCompare(b.team))
   return (
     <Sheet open={open} onClose={onClose} title="Import the league sheet">
       <div className="space-y-3 text-sm">
@@ -739,33 +895,61 @@ function ImportSheet({ data, open, onClose }: { data: LeagueData; open: boolean;
         />
         <textarea className={`${inputCls} h-24 font-mono text-xs`} placeholder="…or paste the CSV here" value={text} onChange={(e) => setText(e.target.value)} />
         {parsed && (
-          <Card className="space-y-1.5 text-xs">
-            <div>
-              <b>{parsed.coaches.length} coaches</b>
-              {fresh.length ? `, ${fresh.length} new on the participant list: ${fresh.join(', ')}` : ', all on the participant list already'}
-            </div>
-            {linkedNew.length > 0 && <div>🔗 Linked to the coach in the app with that name: {linkedNew.join(', ')} (change in Participants → In the app as).</div>}
-            <div>
-              <b>{parsed.games.length} results</b> ({perMonth})
-            </div>
-            {preview && preview.inApp > 0 && <div className="text-turf">✓ {preview.inApp} of them are already logged in the app: those count once, from the coach’s record.</div>}
-            {preview && preview.unsure > 0 && <div className="text-amber-300">⚠️ {preview.unsure} look like a game a coach logged with another score: check them in Results after importing.</div>}
-            {parsed.warnings.map((w) => (
-              <div key={w} className="text-amber-300">
-                ⚠️ {w}
+          <>
+            <Card className="space-y-1 !p-2 text-xs">
+              <div className="pb-1 text-white/60">Who is who: each name in the sheet is one entry (one team) on the participant list.</div>
+              {parsed.coaches.map((c) => {
+                const v = mapping.get(c)!
+                return (
+                  <label key={c} className="grid grid-cols-[6.5rem_1fr] items-center gap-2">
+                    <span className={`truncate ${v === 'new' || twice.includes(v) ? 'text-amber-300' : ''}`}>{c}</span>
+                    <select className={`${inputCls} !py-1 text-xs`} value={v} onChange={(e) => setChoice({ ...choice, [norm(c)]: e.target.value })}>
+                      <option value="new">➕ new entry “{c}”</option>
+                      {entries.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {entryLabel(p)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )
+              })}
+              {twice.length > 0 && <div className="text-red-300">⚠️ Two sheet names point to the same entry: {twice.map((id) => entryLabel(byId.get(id)!)).join(', ')}.</div>}
+              {remember.length > 0 && <div className="text-white/50">Remembered for next time: {remember.map(([c, id]) => `${c} = ${entryLabel(byId.get(id)!)}`).join(' · ')}</div>}
+            </Card>
+            <Card className="space-y-1.5 text-xs">
+              <div>
+                <b>{parsed.coaches.length} names</b>
+                {fresh.length ? `, ${fresh.length} new on the participant list: ${fresh.join(', ')}` : ', all on the participant list already'}
               </div>
-            ))}
-          </Card>
+              {linkedNew.length > 0 && <div>🔗 Linked to the coach in the app with that name: {linkedNew.join(', ')} (change in Participants → In the app as).</div>}
+              <div>
+                <b>{parsed.games.length} results</b> ({perMonth})
+              </div>
+              {preview && (
+                <div>
+                  Changes: <b>{preview.added}</b> new, <b>{preview.changed}</b> with another score, <b className={preview.removed ? 'text-amber-300' : ''}>{preview.removed}</b> removed (no longer in the sheet).
+                </div>
+              )}
+              {preview && preview.inApp > 0 && <div className="text-turf">✓ {preview.inApp} of them are already logged in the app: those count once, from the coach’s record.</div>}
+              {preview && preview.unsure > 0 && <div className="text-amber-300">⚠️ {preview.unsure} look like a game a coach logged with another score: check them in Results after importing.</div>}
+              {parsed.warnings.map((w) => (
+                <div key={w} className="text-amber-300">
+                  ⚠️ {w}
+                </div>
+              ))}
+            </Card>
+          </>
         )}
         {done ? (
           <div className="rounded-xl bg-turf/15 p-2 text-xs">✓ {done}</div>
         ) : (
-          <Button className="w-full" disabled={busy || !parsed?.months.length} onClick={go}>
+          <Button className="w-full" disabled={busy || !parsed?.months.length || twice.length > 0} onClick={go}>
             {busy ? 'Importing…' : 'Import'}
           </Button>
         )}
         <div className="text-[11px] leading-relaxed text-white/40">
-          New coaches get an entry with just their name: add team name and roster in Participants (or leave them, they show the coach name). Importing again updates the results.
+          New entries get just their name: add team name and roster in Participants (or leave them, they show the coach name). Importing again updates the results.
           Once the app is live, add new results with Results → + Result instead.
         </div>
       </div>

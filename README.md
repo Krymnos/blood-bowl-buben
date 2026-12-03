@@ -1,7 +1,7 @@
 # Blood Bowl Buben
 
 Blood Bowl Sevens companion: team manager, live match tracker and stats. (Async online play is parked: [docs/PART2-ONLINE-PLAY.md](docs/PART2-ONLINE-PLAY.md).)
-See [ROADMAP.md](ROADMAP.md) and [DECISIONS.md](DECISIONS.md).
+Spec (what the app does, what is in progress, backlog): [SPEC.md](SPEC.md). League rules: [DECISIONS.md](DECISIONS.md).
 
 ```bash
 cd app

@@ -41,12 +41,14 @@ service cloud.firestore {
       allow delete: if isSelf(uid) || isAdmin();
     }
 
-    // The league's participant list: every coach in the league, in the app or not (coach + team name,
-    // and the uid once they joined). Signed-in users read it so the join form can offer "who are you?".
+    // The league's participant list: one entry per team in the league, in the app or not (coach + team name,
+    // the uid once they joined, the name in the old league sheet). Signed-in users read it so the join form can offer
+    // "who are you?".
     match /participants/{pid} {
       allow read: if signedIn();
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['coach', 'team', 'rosterId', 'uid', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['coach', 'team', 'rosterId', 'uid', 'sheetName', 'createdAt'])
+        && (!('sheetName' in request.resource.data) || (request.resource.data.sheetName is string && request.resource.data.sheetName.size() <= 40))
         && validCoach(request.resource.data.coach)
         && request.resource.data.team is string && request.resource.data.team.size() <= 60
         && (!('rosterId' in request.resource.data) || (request.resource.data.rosterId is string && request.resource.data.rosterId.size() <= 40))
@@ -71,6 +73,24 @@ service cloud.firestore {
         && (!('month' in request.resource.data) || (request.resource.data.month is string && request.resource.data.month.matches('^[0-9]{4}-[0-9]{2}$')))
         && request.resource.data.source in ['sheet', 'admin'];
       allow delete: if isAdmin();
+    }
+
+    // The admin's fixes to a coach's game (opponent, game number, score). Members read them (the league view applies
+    // them at once); the coach's phone takes a fix over into its own data and then deletes it.
+    match /fixes/{fid} {
+      allow read: if isMember();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['uid', 'matchId', 'opponent', 'score', 'createdAt'])
+        && request.resource.data.uid is string && request.resource.data.uid.size() > 0 && request.resource.data.uid.size() <= 128
+        && request.resource.data.matchId is int
+        && fid == request.resource.data.uid + '_' + string(request.resource.data.matchId)
+        && (!('opponent' in request.resource.data) || (request.resource.data.opponent is map
+          && request.resource.data.opponent.keys().hasOnly(['name', 'coach', 'rosterId', 'pid', 'ref', 'nr'])
+          && (!('nr' in request.resource.data.opponent) || (request.resource.data.opponent.nr is int && request.resource.data.opponent.nr >= 1 && request.resource.data.opponent.nr <= 99))))
+        && (!('score' in request.resource.data) || (request.resource.data.score is map
+          && request.resource.data.score.keys().hasOnly(['us', 'them'])
+          && request.resource.data.score.us is int && request.resource.data.score.them is int));
+      allow delete: if isAdmin() || (isMember() && resource.data.uid == request.auth.uid);
     }
 
     // Each coach's published data. Owner writes (while a member), members read, admin may clean up.

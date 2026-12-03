@@ -7,20 +7,24 @@ import { useSyncExternalStore } from 'react'
 import { db, type Match, type MatchEvent, type Player, type Team } from '../db'
 import { ADMIN_UID, LEAGUE_BACKUP_PATH } from '../league.config'
 import { hasCloud, hashOf, onBackup, putFile } from './cloud'
-import type { FbUser, LeagueResult, Op, Participant, RawLeague, RequestRow } from './fb'
+import { applyFix } from './leagueTable'
+import type { FbUser, FixOpponent, LeagueResult, MatchFix, Op, Participant, RawLeague, RequestRow } from './fb'
 
-export type { LeagueResult, Participant }
+export type { FixOpponent, LeagueResult, MatchFix, Participant }
 
 export type Membership = 'unknown' | 'none' | 'requested' | 'member'
 
 export interface LeagueTeam { uid: string; coach: string; team: Team; players: Player[]; updatedAt?: number }
-export interface LeagueMatch { uid: string; match: Match; events: MatchEvent[]; updatedAt?: number }
+/** `fix`: an admin fix to this game that the coach's phone hasn't taken over yet (already applied to `match`) */
+export interface LeagueMatch { uid: string; match: Match; events: MatchEvent[]; updatedAt?: number; fix?: MatchFix }
 export interface LeagueData {
   members: { uid: string; coach: string; joinedAt?: number }[]
   /** the league's participant list (admin-made): every coach in the league, in the app or not */
   participants: Participant[]
   /** results the admin recorded (old league sheet, games where neither coach uses the app) */
   results: LeagueResult[]
+  /** admin fixes to coaches' games that their phones haven't taken over yet */
+  fixes: MatchFix[]
   coachName: Record<string, string>
   teams: LeagueTeam[]
   matches: LeagueMatch[]
@@ -185,7 +189,7 @@ export async function removeMember(uid: string, wipe: boolean) {
 
 // ---------- participant list (admin) ----------
 
-export const saveParticipant = async (p: { id?: string; coach: string; team: string; rosterId?: string }) => (await fb()).putParticipant(p)
+export const saveParticipant = async (p: { id?: string; coach: string; team: string; rosterId?: string; sheetName?: string }) => (await fb()).putParticipant(p)
 export const deleteParticipant = async (id: string) => (await fb()).deleteParticipant(id)
 export const linkParticipant = async (id: string, uid: string | null) => (await fb()).linkParticipant(id, uid)
 
@@ -194,13 +198,21 @@ export const linkParticipant = async (id: string, uid: string | null) => (await 
 export const saveResult = async (r: Omit<LeagueResult, 'id'> & { id?: string }) => (await fb()).putResult(r)
 export const deleteResult = async (id: string) => (await fb()).deleteResult(id)
 export const newParticipantId = async () => (await fb()).newParticipantId()
+
+// ---------- fixes to coaches' games (admin) ----------
+
+export const saveFix = async (f: Omit<MatchFix, 'id' | 'createdAt'>) => (await fb()).putFix(f)
+export const dropFix = async (id: string) => (await fb()).deleteFix(id)
 export const importSheet = async (...a: Parameters<typeof import('./fb')['importSheet']>) => (await fb()).importSheet(...a)
 
 // ---------- reading the league ----------
 
 let stopLeague: (() => void) | undefined
 let stopResults: (() => void) | undefined
+let stopFixes: (() => void) | undefined
 let results: LeagueResult[] = []
+let fixes: MatchFix[] = []
+let raw: RawLeague | undefined
 let wanted = false
 /** Live listeners on the whole league. Kept for the session once started (re-listening costs reads). */
 export function startData() {
@@ -219,10 +231,18 @@ function openData() {
       },
       () => {},
     )
+    stopFixes = api.watchFixes(
+      (rows) => {
+        fixes = rows
+        if (raw) set({ data: toLeague(raw) })
+      },
+      () => {},
+    )
     stopLeague = api.watchLeague(
-      (raw) => {
-        set({ data: toLeague(raw), dataError: undefined })
-        if (state.isAdmin && !raw.fromCache) leagueBackupSoon()
+      (r) => {
+        raw = r
+        set({ data: toLeague(r), dataError: undefined })
+        if (state.isAdmin && !r.fromCache) leagueBackupSoon()
       },
       (e) => {
         set({ dataError: e.message })
@@ -234,9 +254,13 @@ function openData() {
 function stopData() {
   stopLeague?.()
   stopResults?.()
-  stopLeague = stopResults = undefined
+  stopFixes?.()
+  stopLeague = stopResults = stopFixes = undefined
   results = []
+  fixes = []
+  raw = undefined
 }
+
 function toLeague(raw: RawLeague): LeagueData {
   const coachName: Record<string, string> = {}
   for (const c of raw.coaches) coachName[c.uid] = c.coach
@@ -245,9 +269,14 @@ function toLeague(raw: RawLeague): LeagueData {
     members: raw.members,
     participants: state.participants ?? [],
     results,
+    fixes,
     coachName,
     teams: raw.teams.map((t) => ({ uid: t.uid, coach: coachName[t.uid] ?? '?', team: t.data.team, players: t.data.players ?? [], updatedAt: t.updatedAt })),
-    matches: raw.matches.map((m) => ({ uid: m.uid, match: m.data.match, events: m.data.events ?? [], updatedAt: m.updatedAt })),
+    matches: raw.matches.map((m) => {
+      const match = m.data.match as Match
+      const fix = match && fixes.find((f) => f.uid === m.uid && f.matchId === match.id)
+      return { uid: m.uid, match: fix ? applyFix(match, fix) : match, events: m.data.events ?? [], updatedAt: m.updatedAt, ...(fix ? { fix } : {}) }
+    }),
     fromCache: raw.fromCache,
   }
 }
@@ -294,7 +323,7 @@ async function doSync(force: boolean): Promise<'saved' | 'unchanged' | 'skipped'
   setSync({ busy: true })
   try {
     const api = await fb()
-    const local = await localDocs()
+    let local = await localDocs()
     let known = new Map(Object.entries(load<Record<string, string>>(K.hashes) ?? {}))
     const noTeams = local.every((d) => !d.key.startsWith('teams/'))
     const hasTeams = (m: Map<string, string>) => [...m.keys()].some((k) => k.startsWith('teams/'))
@@ -308,12 +337,15 @@ async function doSync(force: boolean): Promise<'saved' | 'unchanged' | 'skipped'
       }
       known = remote.hashes
     }
-    const localKeys = new Set(local.map((d) => d.key))
     if (!force && noTeams && hasTeams(known)) {
       // safety net: an emptied phone must not silently wipe the coach's league data
       setSync({ conflict: 'empty', error: undefined })
       return 'skipped'
     }
+    // the admin fixed some of this coach's games: take the fixes over into this phone's data, publish, then delete them
+    const taken = await takeOverFixes(api, user.uid)
+    if (taken.length) local = await localDocs()
+    const localKeys = new Set(local.map((d) => d.key))
     const ops: Op[] = [
       ...local.filter((d) => known.get(d.key) !== d.hash).map((d) => ({ key: d.key, data: d.data })),
       ...[...known.keys()].filter((k) => !localKeys.has(k)).map((key) => ({ key })),
@@ -321,6 +353,7 @@ async function doSync(force: boolean): Promise<'saved' | 'unchanged' | 'skipped'
     if (ops.length || !reconciled || force) {
       await withTimeout(api.publish(user.uid, state.coach, deviceId, ops), 45_000)
     }
+    for (const id of taken) await api.deleteFix(id).catch(() => {})
     localStorage.setItem(K.hashes, JSON.stringify(Object.fromEntries(local.map((d) => [d.key, d.hash]))))
     reconciled = true
     setSync({ lastAt: Date.now(), dirty: false, error: undefined, conflict: undefined })
@@ -332,6 +365,19 @@ async function doSync(force: boolean): Promise<'saved' | 'unchanged' | 'skipped'
   } finally {
     setSync({ busy: false })
   }
+}
+
+/** Apply the admin's fixes to this phone's matches (also when the game was deleted here: then the fix is just dropped). */
+async function takeOverFixes(api: typeof import('./fb'), uid: string): Promise<string[]> {
+  const own = await api.fetchOwnFixes(uid).catch(() => [] as MatchFix[])
+  if (!own.length) return []
+  await db.transaction('rw', db.matches, async () => {
+    for (const f of own) {
+      const m = await db.matches.get(f.matchId)
+      if (m) await db.matches.put(applyFix(m, f))
+    }
+  })
+  return own.map((f) => f.id)
 }
 
 // ---------- restoring own data from the league ----------
@@ -397,8 +443,10 @@ export function buildLeagueBackup(d: LeagueData) {
     members: d.members,
     participants: d.participants,
     results: d.results,
+    fixes: d.fixes,
     teams: d.teams.map((t) => ({ uid: t.uid, coach: t.coach, team: t.team, players: t.players })),
-    matches: d.matches.map((m) => ({ uid: m.uid, match: m.match, events: m.events })),
+    // as published by the coach (a pending fix is listed under `fixes`)
+    matches: d.matches.map((m) => ({ uid: m.uid, match: m.fix ? raw?.matches.find((r) => r.uid === m.uid && r.data.match?.id === m.match.id)?.data.match ?? m.match : m.match, events: m.events })),
   }
 }
 export function downloadLeagueBackup() {

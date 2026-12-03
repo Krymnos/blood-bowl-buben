@@ -93,8 +93,10 @@ export interface Match {
   /**
    * ref = the opponent's team in the app (picked from the league), pid = their entry on the league's participant list
    * (also for coaches not in the app yet). Typed opponents without either are matched to the list by team name.
+   * nr = which game against this opponent team it is (1 = the first): both coaches' records of a game share it,
+   * which is how the league pairs them. Older records have none (the league numbers them by date).
    */
-  opponent: { name: string; coach: string; rosterId: string; ctv: number; ref?: LeagueRef; pid?: string }
+  opponent: { name: string; coach: string; rosterId: string; ctv: number; ref?: LeagueRef; pid?: string; nr?: number }
   /** League: the admin's recorded result (from the old league sheet) this game is; it replaces that result */
   resultId?: string
   /** logged afterwards with "Log a past game" (no pre-/post-game sequence: treasury and fans weren't touched) */

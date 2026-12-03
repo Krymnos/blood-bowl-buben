@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 const ADMIN = 'admin'
 let env
@@ -162,6 +162,48 @@ describe('participant list', () => {
     await assertFails(setDoc(doc(db, 'participants', 'p3'), { coach: 'X', team: 'y'.repeat(61) }))
     await assertFails(setDoc(doc(db, 'participants', 'p3'), { coach: 'X', team: 'Y', admin: true }))
     await assertFails(setDoc(doc(db, 'participants', 'p3'), { coach: 'X', team: 'Y', uid: 5 }))
+    await assertFails(setDoc(doc(db, 'participants', 'p3'), { coach: 'X', team: 'Y', sheetName: 'x'.repeat(41) }))
+    await assertFails(setDoc(doc(db, 'participants', 'p3'), { coach: 'X', team: 'Y', sheetName: 3 }))
+  })
+  test('a coach can have several entries (one per team), each with its name in the old sheet', async () => {
+    const db = as(ADMIN)
+    await assertSucceeds(setDoc(doc(db, 'participants', 'p3'), { coach: 'Lena', team: 'Grünhaut Gang', rosterId: 'orc', sheetName: 'Lena (O)', createdAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(doc(db, 'participants', 'p1'), { sheetName: 'Lena (G)' }))
+  })
+})
+
+describe('admin fixes to a coach’s game', () => {
+  const fix = (x = {}) => ({
+    uid: 'alice', matchId: 1, opponent: { name: 'Gobbos', coach: 'Lena', rosterId: 'goblin', pid: 'p1', nr: 2 }, score: { us: 2, them: 1 }, createdAt: serverTimestamp(), ...x,
+  })
+  test('only the admin writes them, with the id <uid>_<matchId>', async () => {
+    await assertFails(setDoc(doc(as('alice'), 'fixes', 'alice_1'), fix()))
+    await assertFails(setDoc(doc(as('bob'), 'fixes', 'alice_1'), fix()))
+    const db = as(ADMIN)
+    await assertSucceeds(setDoc(doc(db, 'fixes', 'alice_1'), fix()))
+    await assertSucceeds(setDoc(doc(db, 'fixes', 'bob_1'), fix({ uid: 'bob', opponent: { name: 'X', coach: '', rosterId: '', ref: { uid: 'alice', teamId: 1 }, nr: 1 } })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_2'), fix()))
+  })
+  test('fixes must be well-formed', async () => {
+    const db = as(ADMIN)
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ matchId: '1' })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ extra: true })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ opponent: { name: 'X', admin: true } })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ opponent: { name: 'X', nr: 0 } })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ score: { us: 1, them: 'x' } })))
+    await assertFails(setDoc(doc(db, 'fixes', 'alice_1'), fix({ score: { us: 1, them: 0, extra: 1 } })))
+  })
+  test('members read them, strangers not; the owner (or the admin) deletes them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'fixes', 'alice_1'), { uid: 'alice', matchId: 1, score: { us: 1, them: 0 }, createdAt: 1 })
+    })
+    await assertSucceeds(getDocs(query(collection(as('alice'), 'fixes'), where('uid', '==', 'alice'))))
+    await assertSucceeds(getDocs(collection(as('bob'), 'fixes')))
+    await assertFails(getDocs(collection(as('mallory'), 'fixes')))
+    await assertFails(getDocs(collection(as(null), 'fixes')))
+    await assertFails(deleteDoc(doc(as('bob'), 'fixes', 'alice_1')))
+    await assertFails(updateDoc(doc(as('alice'), 'fixes', 'alice_1'), { score: { us: 9, them: 0 } }))
+    await assertSucceeds(deleteDoc(doc(as('alice'), 'fixes', 'alice_1')))
   })
 })
 

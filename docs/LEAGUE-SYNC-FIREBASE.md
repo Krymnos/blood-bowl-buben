@@ -1,6 +1,6 @@
 # League sync (Firebase)
 
-> **Status (2026-11-19): live, rollout started.** Rules deployed, admin set up, the first two coaches joined (approved by the admin) and their teams synced. A coach on a new phone restores from the league (*Restore from the league*, 2026-11-19).
+> **Status (2026-12-03): live, rollout ongoing.** Rules deployed, admin set up, 7 coaches joined and synced. A coach on a new phone restores from the league (*Restore from the league*, 2026-11-19). Since 2026-12-03: a coach can play several teams (one entry per team), games carry a game number per pair of teams, and the admin can fix a coach's game (see [the feature file](features/multi-team-coaches.md)).
 
 ## Goal
 Every coach in the Blood Bowl Buben league keeps tracking their own team(s) in the app, and everyone can see the whole league in one place:
@@ -36,8 +36,9 @@ Each coach logs in with their own account. Nobody shares a token, and nobody can
 ### Data structure
 ```
 members/{uid}                    { coach, joinedAt }                      admin writes
-participants/{pid}               { coach, team, rosterId, uid?, createdAt } admin writes, signed-in users read
+participants/{pid}               { coach, team, rosterId, uid?, sheetName?, createdAt } admin writes, signed-in users read
 results/{rid}                    { a, b, sa, sb, ca?, cb?, date, month?, source } admin writes, members read
+fixes/{uid}_{matchId}            { uid, matchId, opponent?, score?, createdAt } admin writes, members read, the owner deletes
 requests/{uid}                   { coach, participant?, requestedAt }     the user writes their own
 coaches/{uid}                    { coach, device, updatedAt }             owner writes
 coaches/{uid}/teams/{teamId}     { team, players[], hash, updatedAt }     owner writes
@@ -57,9 +58,10 @@ coaches/{uid}/matches/{matchId}  { match, events[], hash, updatedAt }     owner 
 - `requests/{uid}`: create/update only by that uid; read/delete by the admin.
 - `participants/**`: write by the admin only; readable by any signed-in user (the join form offers "who are you?"). It holds only coach and team names.
 - `results/**`: write by the admin only (validated: two different participants, whole-number scores, `source` sheet/admin); members read.
+- `fixes/**`: write by the admin only (id `<uid>_<matchId>`, opponent and score validated); members read; the coach it's for (or the admin) deletes it.
 - `members/**`, `league/config`: write by the admin only.
 - **Everyone else gets nothing;** signed-in strangers only see the participant list.
-- Rules are tested with the Firebase emulator: `cd firebase && npm test` (31 tests, incl. a check that a weakened rule makes them fail). See [firebase/README.md](../firebase/README.md).
+- Rules are tested with the Firebase emulator: `cd firebase && npm test` (35 tests, incl. a check that a weakened rule makes them fail). See [firebase/README.md](../firebase/README.md).
 
 ### Joining the league
 1. A coach opens the app → **League** → "Sign in with Google".
@@ -79,20 +81,23 @@ coaches/{uid}/matches/{matchId}  { match, events[], hash, updatedAt }     owner 
 
 ### Pairing games
 - In pre-game, "Opponent" gets a **pick from the league** option: the participant list (in the app or not) plus teams in the app that aren't on it. It fills in name, coach, roster (and CTV for teams in the app), and stores `opponent.pid` (participant) and/or `opponent.ref = { uid, teamId }` (team in the app) on the match.
-- The match edit sheet has the same picker, so older games can be linked afterwards. Without a link, a typed opponent is matched by its team name (trimmed, case ignored), then its coach name, to the participant list, then to team names in the app (unique matches only).
-- League results count a game once. When both coaches logged it, the two records are paired by team and date (within 2 days; when there are several candidates, a matching score wins, then the closest date), and a different score is flagged in Results ("Ron logged 2–1, Max logged 1–1") so the coaches can fix it. Until then, the record of the coach whose id sorts first counts, so every phone shows the same table.
+- The match edit sheet has the same picker, so older games can be linked afterwards. Without a link, a typed opponent is matched by its team name (case, spaces and punctuation ignored: "Frischgezapft e.V." = "Frisch gezapft e.v."), to the participant list, then to team names in the app (unique matches only); then by its coach name. A coach with several entries: the entry with the typed roster, else their oldest entry, and Results flags the game ("Opponent typed as coach … counted for …").
+- **Game numbers.** Every game has a number per pair of teams: "1st game against …", "2nd game against …". Pre-game, *Log a past game* and the match edit sheet show it, suggested from the games the league knows so far (both coaches' records and recorded results), and it can be changed. Everyone agrees on and remembers which game it was, so two records of one game match even when they were logged weeks apart (a past game logged later, a coach who joins later).
+- League results count a game once. When both coaches logged it, the two records are paired by their game number; a different score is flagged in Results ("Ron logged 2–1, Max logged 1–1") so the coaches can fix it. Until then, the record of the coach whose id sorts first counts, so every phone shows the same table.
+  - Records from before game numbers (2026-12-03) have none: they pair when logged within 2 days, else by their place in order (the first game against that team, the second…).
+  - Two unpaired records of the same two teams within 2 days are flagged: maybe one game with two different numbers.
 - If only one coach logged the game, that record counts.
-- **The participant list decides who's in the league** (decided 2026-11-17: some coaches will stay with pen and paper, or join later). The admin enters every coach once (Admin → Participants: coach, team name, roster). Games against opponents not on the list (friendlies) don't count.
+- **The participant list decides who's in the league** (decided 2026-11-17: some coaches will stay with pen and paper, or join later). **One entry per team** (2026-12-03): a coach who plays two teams has two entries, each with its team name. Points, results, head-to-head and team stats are all per team. The admin enters every entry once (Admin → Participants: coach, team name, roster, optionally its name in the old sheet). Games against opponents not on the list (friendlies) don't count.
 - **Participants not in the app (📝)** have a row in the table from the start, built from the records of the coaches who played them. They're left out of head-to-head (no coach account).
-- **When that coach joins,** they pick their entry in the join form and the admin confirms it. All games logged against the entry then count for their team in the app: their only published team, or the one named like the entry; with several teams, the League tab asks which one plays in the league (`team.leaguePid`).
+- **When that coach joins,** they pick their entry in the join form and the admin confirms it (a second entry of the same coach: Participants → *In the app as*). All games logged against an entry then count for their team in the app: the one they picked for it (`team.leaguePid`), else the one named like the entry, else (a coach with a single entry) their only published team. A team plays for one entry; when it isn't clear, the League tab asks the coach.
   - If the new coach also logs an old game in the app afterwards (with its real date in the match edit sheet), it is paired with the other coach's record, not counted twice.
   - Removing a member together with their data frees their entry again.
 - The league team page lists the team's games from the league's view, including games others logged against it.
 
 ### League records (the old sheet, games without the app)
 - **Games between two coaches who don't use the app** have no record in the app. The admin keeps them as *results* (`results/{rid}`: two participant ids, score, optional casualties, date): **Results → + Result** (decided 2026-11-17: the admin enters them in the app; the spreadsheet is retired).
-- **Importing the old sheet:** Admin → *Import the league sheet (CSV)* reads the Google Sheet's CSV export (one cross table per month, "Coach" in the corner, scores as row:column). It adds missing coaches to the participant list (linked to the member with the same coach name, if there's exactly one) and saves every score as a result with its month (`month: 'YYYY-MM'`, id `sheet-<month>-<pids>`). Importing again updates them and deletes results that disappeared from the imported months. The preview says how many games coaches already logged in the app.
-- **A coach's record replaces a result** (it has the details: TDs, casualties, SPP) when it is linked to it (`match.resultId`, set by "Log a past game"), or it's the same two teams with the same score within the result's month or the month after (league rule: a pair plays once per month; catch-up games from earlier months are allowed), or within 14 days of a dated result. Results shows "✓ in the league records".
+- **Importing the old sheet:** Admin → *Import the league sheet (CSV)* reads the Google Sheet's CSV export (one cross table per month, "Coach" in the corner, scores as row:column). Every name in the sheet is matched to an entry: the entry with that sheet name, else the only entry of the coach with that name, else a new entry (linked to the member with the same coach name, if there's exactly one). The preview lists every name with its entry, where the admin can change it (a coach with two teams appears in the sheet as e.g. "Max (B)"); the choice is remembered on the entry (`sheetName`). Every score is saved as a result with its month (`month: 'YYYY-MM'`, id `sheet-<month>-<pids>`). Importing again updates them and deletes results that disappeared from the imported months. Before importing, the preview shows how many results are added, changed and removed, and how many games coaches already logged in the app.
+- **A coach's record replaces a result** (it has the details: TDs, casualties, SPP) when it is linked to it (`match.resultId`, set by "Log a past game"); or it's the same two teams with the same score within the result's month or the month after (league rule: a pair plays once per month; catch-up games from earlier months are allowed), or within 14 days of a dated result; or it has the same game number (the n-th result between the two) within the result's own month, then a different score is flagged. Results shows "✓ in the league records".
 - **Same teams, close in time, other score:** both count, and Results flags it ("maybe the same game as …"), so the score can be fixed in the record, or the result deleted.
 - The table is one season total (no per-month tables; decided 2026-11-17).
 
@@ -102,11 +107,17 @@ coaches/{uid}/matches/{matchId}  { match, events[], hash, updatedAt }     owner 
 - **Team → Games → Log a past game** (optional, for their players' stats and SPP): opponent, date, score, per player TDs / casualties / completions / interceptions, MVP, casualties suffered. No pre- or post-game sequence: treasury, fans and injuries aren't touched. It ends draft mode (without zeroing the treasury).
   - *Already in the league* lists their games they haven't logged themselves: results (old sheet, admin) and games the opponent logged. Picking one fills in opponent, date, score and casualties, and links it (`resultId`) or uses the opponent's exact date, so the game still counts once.
 
+### Admin fixes to a coach's game
+- The phone is the main copy, so nobody (the admin included) writes another coach's games directly: the next sync from their phone would overwrite it.
+- Instead the admin fixes a game in **Results → Fix**: opponent (from the league list, or as typed), game number and score of each coach's record. It's saved as `fixes/{uid}_{matchId}`.
+- **The league uses the fix at once** (every phone applies pending fixes when it shows the league), and Results shows it as pending.
+- **The coach's phone takes it over at its next sync:** it applies the fix to its own game, publishes it, and deletes the fix. From then on it's in the coach's own data (and their GitHub backup).
+
 ### League view (new tab)
 - Tabs: **Table · Results · Teams · Leaders** (+ **Admin** for the admin: join requests, participant list, members).
 - **Teams:** every coach's teams, plus participants not in the app yet. Read-only team and player pages, built from the same components and logic as the own pages (the own pages are full of edit actions, so they aren't reused directly).
 - **Table:** played / W-D-L / TD ± / CAS ± / points. Win 3, draw 1, loss 0. Ties: TD difference, then CAS difference.
-- **Leaders:** the existing leaderboards across all coaches, plus coach-vs-coach head-to-head.
+- **Leaders:** the existing leaderboards across all coaches, plus team-vs-team head-to-head (also teams not in the app).
 - Sign-in, sync status, "Sync now", conflicts and (admin) "Download league backup" live in Settings → League, next to the GitHub backup. The Home screen shows a one-line league status.
 
 ### Costs and risks

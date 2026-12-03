@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db, type Match, type Player } from '../db'
@@ -8,7 +8,9 @@ import { addJourneymen, deleteMatch, linemanPositions, removeJourneyman } from '
 import { d } from '../logic/dice'
 import { gp } from '../logic/format'
 import { randomName } from '../logic/names'
-import OpponentPicker from '../components/OpponentPicker'
+import OpponentPicker, { GameNrField } from '../components/OpponentPicker'
+import { startData, useLeague } from '../logic/league'
+import { suggestGameNr } from '../logic/leagueTable'
 import { Button, Card, DiceInput, Field, inputCls, LinkButton, NumberInput, Page, Stepper, Toggle, Step } from '../components/ui'
 
 export default function MatchSetup({ match: m }: { match: Match }) {
@@ -19,7 +21,13 @@ export default function MatchSetup({ match: m }: { match: Match }) {
     return { team, players }
   }, [m.teamId, m.played.join(), m.missing.join()])
   const [roll, setRoll] = useState<{ us: number; them: number } | null>(null)
+  const L = useLeague()
+  useEffect(() => {
+    if (L.membership === 'member') startData()
+  }, [L.membership])
+  const own = useLiveQuery(() => db.matches.where('teamId').equals(m.teamId).toArray(), [m.teamId])
   if (!data?.team) return null
+  const gameNr = suggestGameNr(L.data, { uid: L.user?.uid, teamId: m.teamId }, m.opponent, own ?? [], Infinity, m.id)
   const { team, players } = data
   const roster = getRoster(team.rosterId)
   const up = (patch: Partial<Match>) => db.matches.update(m.id, patch)
@@ -50,7 +58,11 @@ export default function MatchSetup({ match: m }: { match: Match }) {
     await db.transaction('rw', db.matches, db.teams, async () => {
       const t = (await db.teams.get(team.id))!
       await db.teams.update(team.id, { treasury: t.treasury - starSpend })
-      await db.matches.update(m.id, { status: 'live', treasurySpent: starSpend, prayers: m.prayers.filter(Boolean), pettyCash: m.pettyCash || petty })
+      await db.matches.update(m.id, {
+        status: 'live', treasurySpent: starSpend, prayers: m.prayers.filter(Boolean), pettyCash: m.pettyCash || petty,
+        // the game number against this opponent is kept as suggested unless changed by hand
+        opponent: { ...m.opponent, nr: m.opponent.nr ?? gameNr },
+      })
     })
   }
 
@@ -85,6 +97,7 @@ export default function MatchSetup({ match: m }: { match: Match }) {
             <NumberInput value={m.ourCtv / 1000} onChange={(v) => up({ ourCtv: v * 1000 })} />
           </Field>
         </div>
+        <GameNrField value={m.opponent.nr} suggested={gameNr} opponent={m.opponent.name || m.opponent.coach} onChange={(nr) => up({ opponent: { ...m.opponent, nr } })} />
         <div className="text-xs text-white/50">
           {available} players available
           {m.missing.length > 0 && <span className="text-red-300"> · missing: {players.filter((p) => m.missing.includes(p.id)).map((p) => p.name).join(', ')}</span>}

@@ -11,7 +11,9 @@ import { fmtDate, gp } from '../logic/format'
 import { resultOf } from '../logic/stats'
 import { Badge, Button, Card, Field, H2, inputCls, LinkButton, NumberInput, Page, Sheet, Stepper } from '../components/ui'
 import { describe } from './LiveMatch'
-import OpponentPicker from '../components/OpponentPicker'
+import OpponentPicker, { GameNrField } from '../components/OpponentPicker'
+import { useLeague } from '../logic/league'
+import { ordinal, suggestGameNr } from '../logic/leagueTable'
 
 export default function MatchReport({ match: m }: { match: Match }) {
   const nav = useNavigate()
@@ -36,7 +38,7 @@ export default function MatchReport({ match: m }: { match: Match }) {
   const rerollsUsed = events.filter((e) => e.type === 'reroll' && e.side === 'us').length
 
   return (
-    <Page title={`vs ${m.opponent.name || 'Opponent'}`} sub={`${fmtDate(m.date)}${m.opponent.rosterId ? ` · ${getRoster(m.opponent.rosterId)?.name}` : ''}${m.opponent.coach ? ` · ${m.opponent.coach}` : ''}`} back={`/team/${team.id}`} right={<Button variant="ghost" className="!px-2" onClick={() => setEditOpen(true)} aria-label="Edit match">✎</Button>}>
+    <Page title={`vs ${m.opponent.name || 'Opponent'}`} sub={`${fmtDate(m.date)}${m.opponent.rosterId ? ` · ${getRoster(m.opponent.rosterId)?.name}` : ''}${m.opponent.coach ? ` · ${m.opponent.coach}` : ''}${m.opponent.nr ? ` · ${ordinal(m.opponent.nr)} game vs them` : ''}`} back={`/team/${team.id}`} right={<Button variant="ghost" className="!px-2" onClick={() => setEditOpen(true)} aria-label="Edit match">✎</Button>}>
       <Card className="pitch-bg">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
           <div className="text-sm font-bold">{team.name}</div>
@@ -176,6 +178,9 @@ export function Photos({ matchId, editable }: { matchId: number; editable?: bool
 function EditMatchSheet({ m, players, onClose }: { m: Match; players: Player[]; onClose: () => void }) {
   const [x, setX] = useState<Match>(m)
   const set = (patch: Partial<Match>) => setX({ ...x, ...patch })
+  const L = useLeague()
+  const own = useLiveQuery(() => db.matches.where('teamId').equals(m.teamId).toArray(), [m.teamId])
+  const gameNr = suggestGameNr(L.data, { uid: L.user?.uid, teamId: m.teamId }, x.opponent, own ?? [], x.date, m.id)
   const opp = (patch: Partial<Match['opponent']>) => set({ opponent: { ...x.opponent, ...patch } })
   const k = (v?: number) => (v ?? 0) / 1000
   const setInd = (id: string, qty: number, cost: number) => {
@@ -211,6 +216,7 @@ function EditMatchSheet({ m, players, onClose }: { m: Match; players: Player[]; 
             ))}
           </select>
         </Field>
+        <GameNrField value={x.opponent.nr} suggested={gameNr} opponent={x.opponent.name || x.opponent.coach} onChange={(nr) => opp({ nr })} />
         <div className="grid grid-cols-2 gap-2">
           <Field label="Our team value (k)"><NumberInput value={k(x.ourCtv)} onChange={(v) => set({ ourCtv: v * 1000 })} /></Field>
           <Field label="Their team value (k)"><NumberInput value={k(x.opponent.ctv)} onChange={(v) => opp({ ctv: v * 1000 })} /></Field>

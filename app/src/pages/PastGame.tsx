@@ -5,12 +5,12 @@ import { db, type Match, type MatchEvent } from '../db'
 import { ROSTERS } from '../rules/data'
 import { isDraft } from '../logic/actions'
 import { startData, useLeague, type LeagueData } from '../logic/league'
-import { findTeam, isPaper, leagueGames, resolver, teamKey, type LeagueGame } from '../logic/leagueTable'
+import { findTeam, isPaper, leagueGames, resolver, suggestGameNr, teamKey, type LeagueGame } from '../logic/leagueTable'
 import { teamValue } from '../logic/team'
 import { fmtMonth } from '../logic/sheetImport'
 import { fmtDate } from '../logic/format'
 import { Button, Card, Field, H2, inputCls, NumberInput, Page } from '../components/ui'
-import OpponentPicker from '../components/OpponentPicker'
+import OpponentPicker, { GameNrField } from '../components/OpponentPicker'
 
 type Opp = Match['opponent']
 type Line = { played: boolean; td: number; cas: number; completion: number; interception: number }
@@ -47,8 +47,8 @@ export default function PastGame() {
   const data = useLiveQuery(async () => {
     const team = await db.teams.get(id)
     const players = await db.players.where('teamId').equals(id).toArray()
-    const matchCount = await db.matches.where('teamId').equals(id).count()
-    return { team, players, matchCount }
+    const own = await db.matches.where('teamId').equals(id).toArray()
+    return { team, players, matchCount: own.length, own }
   }, [id])
   useEffect(() => {
     if (L.membership === 'member') startData()
@@ -64,7 +64,8 @@ export default function PastGame() {
   const [busy, setBusy] = useState(false)
   const open = useMemo(() => openResults(L.data, L.user?.uid, id), [L.data, L.user?.uid, id])
   if (!data?.team) return null
-  const { team, players, matchCount } = data
+  const { team, players, matchCount, own } = data
+  const gameNr = suggestGameNr(L.data, { uid: L.user?.uid, teamId: id }, opp, own, date)
   const squad = players.filter((p) => p.status === 'active' || p.status === 'dead' || p.status === 'retired' || p.status === 'fired').sort((a, b) => a.number - b.number)
   // former players are listed (they may have played back then), unticked
   const line = (pid: number): Line => lines[pid] ?? { played: squad.find((p) => p.id === pid)?.status === 'active', td: 0, cas: 0, completion: 0, interception: 0 }
@@ -89,6 +90,8 @@ export default function PastGame() {
       ctv: t ? teamValue(t.team, t.players).ctv : 0,
       ...(otherPid ? { pid: otherPid } : {}),
       ...(t ? { ref: { uid: t.uid, teamId: t.team.id } } : {}),
+      // the same game number as the game in the league, so it's paired with it
+      ...(g.nr ? { nr: g.nr } : {}),
     })
     setDate(g.date)
     setScore(home ? { us: g.score.a, them: g.score.b } : { us: g.score.b, them: g.score.a })
@@ -107,7 +110,7 @@ export default function PastGame() {
           teamId: team.id,
           date,
           status: 'done',
-          opponent: opp,
+          opponent: { ...opp, nr: opp.nr ?? gameNr },
           ourCtv: teamValue(team, players).ctv,
           played,
           missing: [],
@@ -203,7 +206,7 @@ export default function PastGame() {
               )
             })}
           </Card>
-          <div className="px-1 text-[11px] text-white/40">Pick the game to fill in opponent, date and score: then it still counts once, with your players’ stats. Keep the date as filled in.</div>
+          <div className="px-1 text-[11px] text-white/40">Pick the game to fill in opponent, date, score and game number: then it still counts once, with your players’ stats.</div>
         </>
       )}
 
@@ -251,6 +254,8 @@ export default function PastGame() {
           </select>
         </Field>
       </div>
+
+      <GameNrField value={opp.nr} suggested={gameNr} opponent={opp.name || opp.coach} onChange={(nr) => setOpp({ ...opp, nr })} />
 
       <H2>Players</H2>
       <Card className="!p-1">

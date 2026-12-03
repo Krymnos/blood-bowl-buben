@@ -2,13 +2,11 @@ import { useState } from 'react'
 import type { Match } from '../db'
 import { getRoster } from '../rules/data'
 import { startData, useLeague } from '../logic/league'
-import { participantTeam, teamKey } from '../logic/leagueTable'
-import { teamValue } from '../logic/team'
+import { opponentEntries, ordinal } from '../logic/leagueTable'
 import { gp } from '../logic/format'
-import { Button, Sheet } from './ui'
+import { Button, Sheet, Stepper } from './ui'
 
 type Opp = Match['opponent']
-interface Entry { key: string; name: string; coach: string; rosterId: string; color?: string; ctv?: number; ref?: Opp['ref']; pid?: string }
 
 /**
  * "Pick from the league": the participant list (in the app or not) plus teams in the app that aren't on it.
@@ -19,26 +17,8 @@ export default function OpponentPicker({ opponent, onChange, withCtv }: { oppone
   const L = useLeague()
   const [open, setOpen] = useState(false)
   if (L.membership !== 'member') return null
-  const me = L.user?.uid
   const d = L.data
-  const entries: Entry[] = []
-  const covered = new Set<string>()
-  for (const p of d?.participants ?? []) {
-    const { team: t } = d ? participantTeam(d, p) : {}
-    if (t) covered.add(teamKey({ uid: t.uid, teamId: t.team.id }))
-    if (p.uid === me) continue
-    entries.push(
-      t
-        ? { key: p.id, pid: p.id, name: t.team.name, coach: t.coach, rosterId: t.team.rosterId, color: t.team.color, ctv: teamValue(t.team, t.players).ctv, ref: { uid: t.uid, teamId: t.team.id } }
-        : { key: p.id, pid: p.id, name: p.team || p.coach, coach: p.coach, rosterId: p.rosterId ?? '' },
-    )
-  }
-  for (const t of d?.teams ?? []) {
-    const k = teamKey({ uid: t.uid, teamId: t.team.id })
-    if (t.uid === me || covered.has(k)) continue
-    entries.push({ key: k, name: t.team.name, coach: t.coach, rosterId: t.team.rosterId, color: t.team.color, ctv: teamValue(t.team, t.players).ctv, ref: { uid: t.uid, teamId: t.team.id } })
-  }
-  entries.sort((a, b) => a.coach.localeCompare(b.coach) || a.name.localeCompare(b.name))
+  const entries = opponentEntries(d, L.user?.uid)
   const linked = opponent.ref || opponent.pid
 
   return (
@@ -49,7 +29,7 @@ export default function OpponentPicker({ opponent, onChange, withCtv }: { oppone
             {opponent.ref ? '🏟️ Linked to league team' : '📝 On the league list (not in the app yet):'} <b>{opponent.name || opponent.coach}</b>
             {opponent.coach ? ` (${opponent.coach})` : ''}
           </span>
-          <button className="px-1 text-white/50" aria-label="Unlink" onClick={() => onChange({ ...opponent, ref: undefined, pid: undefined })}>
+          <button className="px-1 text-white/50" aria-label="Unlink" onClick={() => onChange({ ...opponent, ref: undefined, pid: undefined, nr: undefined })}>
             ✕
           </button>
         </div>
@@ -82,6 +62,8 @@ export default function OpponentPicker({ opponent, onChange, withCtv }: { oppone
                   ...(withCtv && e.ctv ? { ctv: e.ctv } : {}),
                   ref: e.ref,
                   pid: e.pid,
+                  // another opponent: the game number is suggested again
+                  nr: undefined,
                 })
                 setOpen(false)
               }}
@@ -102,5 +84,23 @@ export default function OpponentPicker({ opponent, onChange, withCtv }: { oppone
         <div className="mt-3 text-[11px] text-white/40">Opponent not on the list? Close this and type them in by hand. The game then doesn't count in the league (a friendly) unless the admin adds them to the list.</div>
       </Sheet>
     </>
+  )
+}
+
+/**
+ * "1st game against …": which game against this opponent team it is. Both coaches give a game the same number, which
+ * is how the league knows their two records are one game. Suggested from the games so far; editable.
+ */
+export function GameNrField({ value, suggested, opponent, onChange }: { value?: number; suggested: number; opponent: string; onChange: (nr: number | undefined) => void }) {
+  const n = value ?? suggested
+  return (
+    <Stepper
+      label={`${ordinal(n)} game against ${opponent || 'this team'}`}
+      sub={value == null ? 'Suggested from the games so far. Both coaches must have the same number.' : value === suggested ? 'Both coaches must have the same number.' : `Set by hand (suggested: ${ordinal(suggested)}).`}
+      value={n}
+      min={1}
+      max={30}
+      onChange={(v) => onChange(v)}
+    />
   )
 }
