@@ -1,6 +1,6 @@
 # League sync (Firebase)
 
-> **Status (2026-12-03): live, rollout ongoing.** Rules deployed, admin set up, 7 coaches joined and synced. A coach on a new phone restores from the league (*Restore from the league*, 2026-11-19). Since 2026-12-03: a coach can play several teams (one entry per team), games carry a game number per pair of teams, and the admin can fix a coach's game (see [the feature file](features/multi-team-coaches.md)).
+> **Status (2026-12-03): live, rollout ongoing.** Rules deployed, admin set up, 7 coaches joined and synced. A coach on a new phone restores from the league (*Restore from the league*, 2026-11-19). Since 2026-12-03: a coach can play several teams (one entry per team), games carry a game number per pair of teams, and the admin can fix a coach's game (see [the archived feature](archive/2026-12-multi-team-coaches.md)).
 
 ## Goal
 Every coach in the Blood Bowl Buben league keeps tracking their own team(s) in the app, and everyone can see the whole league in one place:

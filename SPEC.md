@@ -17,7 +17,7 @@ The main spec of the app: what it does today, what's being built, what's next, a
 
 ## In progress
 
-- **[Coaches with several teams](docs/features/multi-team-coaches.md)**: a coach plays two teams in the league (Vampires and Bretonnians); everything is tracked per team. Code done and tested 2026-12-03; going live with the data migration.
+Nothing right now. Done: [Coaches with several teams](docs/archive/2026-12-multi-team-coaches.md) (2026-12-03).
 
 ## Backlog
 
