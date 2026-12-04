@@ -3,7 +3,7 @@
 The main spec of the app: what it does today, what's being built, what's next, and where the details are.
 **This file describes the app as it should behave; the code follows it.** League rule decisions are in [DECISIONS.md](DECISIONS.md).
 
-**Live:** https://krymnos.github.io/blood-bowl-buben/ · **Last updated:** 2026-12-03
+**Live:** https://krymnos.github.io/blood-bowl-buben/ · **Last updated:** 2026-12-04
 
 **Ruleset:** the league's *Verfassung Vol. 3* (see [DECISIONS.md](DECISIONS.md)), on top of the official **Sevens** rules from *Spike! Journal 22* and the *Third Season Edition* rulebook. Only Sevens. No other formats.
 
@@ -21,10 +21,6 @@ Nothing right now. Done: [Coaches with several teams](docs/archive/2026-12-multi
 
 ## Backlog
 
-- **Inducement rule texts.** Tapping an inducement opens a sheet with its rule text.
-  - Works in pre-game step 4 (tap the name; the +/− stepper works as before) and in the 📖 Rules tab.
-  - Every inducement on the Verfassung list has a text: the Verfassung's wording where it has one, otherwise the rulebook's, shortened and in English like the rest of the app.
-  - The texts live in the app's rules data (`app/src/rules/sevens.ts`), so they work offline at the table. No web link.
 - **From the original roadmap, not built yet:**
   - a printable team sheet, like the paper version
 
@@ -58,6 +54,7 @@ Prices, limits and rule details are in [DECISIONS.md](DECISIONS.md); this list o
 - Skill list with categories. Skill chips link to the skill on bloodbowlbase.
 - Sevens tables: injury and casualty (Verfassung D16), kick-off events, weather, Prayers to Nuffle (D16), Expensive Mistakes, inducements and prices.
 - The full rules reference is in the app (📖 Rules tab), so every table and sequence is at hand during a game.
+- Every inducement has a rule text (the Verfassung's note where it has one, otherwise the rulebook's wording, shortened). Tapping an inducement in the 📖 Rules tab or in pre-game step 4 opens it in a sheet. The texts are in the rules data, so they work offline.
 - Data model: League → Team → Player → Match → Event.
 
 ### Team management
@@ -68,7 +65,7 @@ Prices, limits and rule details are in [DECISIONS.md](DECISIONS.md); this list o
 - A coach can have several teams on one phone.
 
 ### Match tracker
-- **Pre-game** steps 0–5: Star Player, fan factor, weather, journeymen, inducements (Petty Cash only), kick/receive roll-off. Optional Prayers to Nuffle roller. Opponent typed in or picked from the league, and which game against them it is ("2nd game against …": suggested, editable; both coaches give a game the same number).
+- **Pre-game** steps 0–5: Star Player, fan factor, weather, journeymen, inducements (Petty Cash only; tap a name for its rule text), kick/receive roll-off. Optional Prayers to Nuffle roller. Opponent typed in or picked from the league, and which game against them it is ("2nd game against …": suggested, editable; both coaches give a game the same number).
 - **Live log** with big buttons: TD, completion, casualty (with injury result), interception, deflection, foul, sent-off, KO, TTM throw/landing, kick-off event, weather change, turn/half markers. Blocks only under "more". Re-roll tracker. Every entry can be undone or edited by tapping it.
 - Injuries from own actions (failed dodge, rush, Nuffle) are recorded too; editing a finished match log re-syncs them.
 - **Post-game** steps 1–7: outcome (incl. concession), winnings, dedicated fans, random MVP and advancements, hire/fire (incl. buying journeymen), Expensive Mistakes, next team value.

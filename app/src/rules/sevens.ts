@@ -119,20 +119,75 @@ export interface InducementDef {
   max: number
   cost: (r: Roster | undefined) => number
   available?: (r: Roster | undefined) => boolean
+  /** the Verfassung's own note in the inducement list */
   note?: string
+  /** rule text, one paragraph per entry: the Verfassung's wording where it has one, otherwise the rulebook's (shortened) */
+  text: string[]
 }
 
 /** Inducements — Verfassung Ch. 2. Bought only with Petty Cash. */
 export const INDUCEMENTS: InducementDef[] = [
-  { id: 'cheer', name: 'Temporary Cheerleaders', max: 2, cost: () => 30_000 },
-  { id: 'coach', name: 'Assistant Coaches', max: 2, cost: () => 30_000 },
-  { id: 'keg', name: 'Bloodweiser Kegs', max: 2, cost: () => 50_000, note: '+1 to KO recovery' },
-  { id: 'drum', name: 'Werbetrommel (promo drum)', max: 6, cost: () => 50_000, note: 'Refunds 50k when hiring a Star Player' },
-  { id: 'apo', name: 'Temporary Apothecary', max: 2, cost: () => 100_000, available: (r) => !!r?.apothecary, note: 'Only teams with Apothecary access' },
-  { id: 'bribe', name: 'Bribes', max: 3, cost: (r) => (r?.id === 'black_orc' || r?.id === 'goblin' ? 50_000 : 100_000), note: '50k for Black Orcs and Goblins' },
-  { id: 'reroll', name: 'Extra Team Re-rolls', max: 8, cost: () => 200_000 },
-  { id: 'wizard', name: 'Hireling Sports Wizard', max: 1, cost: () => 220_000, note: 'Same as rolling an 8 on the Desperate Measures table' },
-  { id: 'chef', name: 'Halfling Master Chef', max: 1, cost: (r) => (r?.id === 'halfling' ? 100_000 : 300_000), note: '100k for Halflings' },
+  {
+    id: 'cheer', name: 'Temporary Cheerleaders', max: 2, cost: () => 30_000,
+    text: [
+      'Each one counts as an extra Cheerleader for this game only.',
+      'Cheering Fans (kick-off 6): both coaches roll D6 + Cheerleaders. Highest: the first Block in their next turn gets an extra offensive assist. Tie: both.',
+    ],
+  },
+  {
+    id: 'coach', name: 'Assistant Coaches', max: 2, cost: () => 30_000,
+    text: [
+      'Each one counts as an extra Assistant Coach for this game only.',
+      'Brilliant Coaching (kick-off 7): both coaches roll D6 + Assistant Coaches. Highest (tie: both) gains a free team re-roll for this drive. Lost if not used by the end of the drive.',
+    ],
+  },
+  {
+    id: 'keg', name: 'Bloodweiser Kegs', max: 2, cost: () => 50_000, note: '+1 to KO recovery',
+    text: [
+      "Each keg adds +1 to the D6 roll for your KO'd players to recover at the end of each drive (normally 4+).",
+    ],
+  },
+  {
+    id: 'drum', name: 'Werbetrommel (promo drum)', max: 6, cost: () => 50_000, note: 'Refunds 50k when hiring a Star Player',
+    text: [
+      "League rule (Verfassung). Each drum refunds 50k of your Star Player's fee when you hire them for this game (pre-game step 0).",
+      "The refund can't be more than the fee. Drums are useless if you don't hire your Star Player.",
+    ],
+  },
+  {
+    id: 'apo', name: 'Temporary Apothecary', max: 2, cost: () => 100_000, available: (r) => !!r?.apothecary, note: 'Only teams with Apothecary access',
+    text: [
+      'Works like a team Apothecary for this game only. Only teams that may hire an Apothecary can buy one.',
+      ...APOTHECARY_RULES.slice(1),
+    ],
+  },
+  {
+    id: 'bribe', name: 'Bribes', max: 3, cost: (r) => (r?.id === 'black_orc' || r?.id === 'goblin' ? 50_000 : 100_000), note: '50k for Black Orcs and Goblins',
+    text: [
+      'Use a Bribe when one of your players is Sent-off by the referee (e.g. for a Foul or a Secret Weapon). Roll a D6: on 2+ the bribe works and the player is not Sent-off. On a 1 the bribe is wasted and the call stands.',
+      'Each Bribe can be used once. Get the Ref (kick-off 2) gives each team one more free Bribe for this game.',
+    ],
+  },
+  {
+    id: 'reroll', name: 'Extra Team Re-rolls', max: 8, cost: () => 200_000,
+    text: [
+      'Each one gives your team one extra team re-roll for this game. It is used like your other team re-rolls (one per turn) and is available again in the second half.',
+    ],
+  },
+  {
+    id: 'wizard', name: 'Hireling Sports Wizard', max: 1, cost: () => 220_000, note: 'Same as rolling an 8 on the Desperate Measures table',
+    text: [
+      "Once per game the wizard casts one spell, at the start of the opponent's turn (before they activate a player) or right after their turn ends:",
+      'Fireball: pick a square. Roll a D6 for each Standing player (either team) in it and next to it: on 4+ the player is hit and Knocked Down.',
+      "Zap!: pick one opposition player and roll a D6. If the roll beats or equals their ST, they're turned into a frog until the end of the drive. If they had the ball, it bounces.",
+    ],
+  },
+  {
+    id: 'chef', name: 'Halfling Master Chef', max: 1, cost: (r) => (r?.id === 'halfling' ? 100_000 : 300_000), note: '100k for Halflings',
+    text: [
+      "At the start of each half, roll 3D6. For each 4+ you gain a team re-roll for that half and the opponent loses one (if they have any left).",
+    ],
+  },
 ]
 
 /** Prayers to Nuffle (D16) — Verfassung Ref. B. In tournaments only the first 8 (D8). */

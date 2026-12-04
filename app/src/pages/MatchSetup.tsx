@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db, type Match, type Player } from '../db'
 import { getRoster, ROSTERS } from '../rules/data'
-import { INDUCEMENTS, PRAYERS, SEVENS, weatherFor, WEATHER, type Table } from '../rules/sevens'
+import { INDUCEMENTS, PRAYERS, SEVENS, weatherFor, WEATHER, type InducementDef, type Table } from '../rules/sevens'
+import { InducementSheet } from '../components/InducementSheet'
 import { addJourneymen, deleteMatch, linemanPositions, removeJourneyman } from '../logic/actions'
 import { d } from '../logic/dice'
 import { gp } from '../logic/format'
@@ -21,6 +22,7 @@ export default function MatchSetup({ match: m }: { match: Match }) {
     return { team, players }
   }, [m.teamId, m.played.join(), m.missing.join()])
   const [roll, setRoll] = useState<{ us: number; them: number } | null>(null)
+  const [info, setInfo] = useState<InducementDef>()
   const L = useLeague()
   useEffect(() => {
     if (L.membership === 'member') startData()
@@ -196,8 +198,18 @@ export default function MatchSetup({ match: m }: { match: Match }) {
         {INDUCEMENTS.filter((i) => !i.available || i.available(roster)).map((i) => {
           const cost = i.cost(roster)
           const cur = m.inducements.find((x) => x.id === i.id)?.qty ?? 0
-          return <Stepper key={i.id} label={i.name} sub={`${gp(cost)} · 0-${i.max}${i.note ? ` · ${i.note}` : ''}`} value={cur} max={i.max} onChange={(q) => setInd(i.id, q, cost)} />
+          return (
+            <Stepper
+              key={i.id}
+              label={<button className="text-left underline decoration-white/30 decoration-dotted underline-offset-4 active:text-gold" onClick={() => setInfo(i)}>{i.name}{'\u00a0'}<span className="text-white/40">ⓘ</span></button>}
+              sub={`${gp(cost)} · 0-${i.max}${i.note ? ` · ${i.note}` : ''}`}
+              value={cur}
+              max={i.max}
+              onChange={(q) => setInd(i.id, q, cost)}
+            />
+          )
         })}
+        <InducementSheet inducement={info} roster={roster} onClose={() => setInfo(undefined)} />
         <div className="flex justify-between border-t border-white/10 pt-2 text-sm">
           <span className="text-white/60">Spent / Petty Cash</span>
           <b className={total > (m.pettyCash || petty) ? 'text-red-400' : 'text-gold'}>

@@ -1,13 +1,14 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { CATEGORY_NAMES, skillsInCategory } from '../rules/data'
 import {
   APOTHECARY_RULES, CASUALTY, CHAR_IMPROVEMENT, EXPENSIVE_MISTAKES, INDUCEMENTS, INJURY_ROLL, KICKOFF, LASTING_INJURY, MISTAKE_BANDS, MISTAKE_NAMES, MISTAKE_TEXT,
-  PASS_RANGE_NAMES, PASS_TEMPLATE, PRAYERS, REFEREE_RULE, SEVENS, STAT_LABEL, STUNTY_INJURY_ROLL, WEATHER, type MistakeResult, type PassRange, type Table,
+  PASS_RANGE_NAMES, PASS_TEMPLATE, PRAYERS, REFEREE_RULE, SEVENS, STAT_LABEL, STUNTY_INJURY_ROLL, WEATHER, type InducementDef, type MistakeResult, type PassRange, type Table,
 } from '../rules/sevens'
 import type { SkillCategory } from '../rules/types'
 import { gp } from '../logic/format'
 import { Card, Page, useSettings } from '../components/ui'
+import { InducementSheet } from '../components/InducementSheet'
 
 const SECTIONS: [string, string][] = [
   ['prematch', 'Pre-match'], ['kickoff', 'Kick-off'], ['weather', 'Weather'], ['injury', 'Injuries'], ['prayers', 'Prayers'], ['postmatch', 'Post-match'],
@@ -230,7 +231,8 @@ export default function Rules() {
           ['0-1 Goblin lawyer — keep one scouted player once per season', gp(SEVENS.lawyerCost)],
         ]} />
         <Sub>Inducements (Petty Cash only)</Sub>
-        <KV rows={INDUCEMENTS.map((i) => [`0-${i.max} ${i.name}${i.note ? ` — ${i.note}` : ''}`, gp(i.cost(undefined))])} />
+        <div className="mb-1 text-xs text-white/50">Tap one for its rule text.</div>
+        <Inducements />
       </Section>
 
       <Section id="season" kicker="Chapter 1" title="Season 3">
@@ -299,6 +301,24 @@ function Steps({ steps, start }: { steps: [string, string][]; start: number }) {
           </div>
         </div>
       ))}
+    </div>
+  )
+}
+
+function Inducements() {
+  const [info, setInfo] = useState<InducementDef>()
+  return (
+    <div className="divide-y divide-white/5 text-sm">
+      {INDUCEMENTS.map((i) => (
+        <button key={i.id} className="flex w-full justify-between gap-3 py-1 text-left active:bg-white/5" onClick={() => setInfo(i)}>
+          <span className="text-white/70">
+            0-{i.max} <span className="underline decoration-white/30 decoration-dotted underline-offset-4">{i.name}</span>
+            {i.note ? ` — ${i.note}` : ''}{'\u00a0'}<span className="text-white/40">ⓘ</span>
+          </span>
+          <span className="shrink-0 font-semibold">{gp(i.cost(undefined))}</span>
+        </button>
+      ))}
+      <InducementSheet inducement={info} onClose={() => setInfo(undefined)} />
     </div>
   )
 }
