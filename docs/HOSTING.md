@@ -14,7 +14,7 @@ No own server, no database server, nothing to patch. Cost: free.
 ## One-time setup
 1. **GitHub account:** use a personal one (not work), with 2FA or a passkey.
 2. **App repository (public):** create `blood-bowl-buben` and push this folder to it.
-   Settings → Pages → Source: **GitHub Actions**. Every push to `main` builds and publishes the app (`.github/workflows/deploy.yml`).
+   Settings → Pages → Source: **GitHub Actions**. Every push to `main` builds and publishes the app (`.github/workflows/deploy.yml`). If the deploy step can't see the freshly uploaded artifact yet, it waits 30 s and tries once more; each run attempt uploads under its own artifact name, so *Re-run jobs* works too.
 3. **Data repository (private):** create `blood-bowl-buben-data`, empty.
 4. **Token:** GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
    - Expiration: 1 year (the app says when it has expired; then create a new one)
