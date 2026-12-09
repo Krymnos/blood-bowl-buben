@@ -3,7 +3,7 @@
 The main spec of the app: what it does today, what's being built, what's next, and where the details are.
 **This file describes the app as it should behave; the code follows it.** League rule decisions are in [DECISIONS.md](DECISIONS.md).
 
-**Live:** https://krymnos.github.io/blood-bowl-buben/ · **Last updated:** 2026-12-04
+**Live:** https://krymnos.github.io/blood-bowl-buben/ · **Last updated:** 2026-12-09
 
 **Ruleset:** the league's *Verfassung Vol. 3* (see [DECISIONS.md](DECISIONS.md)), on top of the official **Sevens** rules from *Spike! Journal 22* and the *Third Season Edition* rulebook. Only Sevens. No other formats.
 
@@ -50,7 +50,7 @@ Nothing right now. Done: [Coaches with several teams](docs/archive/2026-12-multi
 Prices, limits and rule details are in [DECISIONS.md](DECISIONS.md); this list only says what the app does.
 
 ### Rules data
-- Rosters for all Third Season teams plus the Spike! 22 Sevens additions: positionals, QTY limits, cost, MA/ST/AG/PA/AV, skills, primary/secondary categories, special rules (Bribery & Corruption, Masters of Undeath…). 31 Sevens rosters were checked against bbroster.com (the league's roster source of truth), incl. NAF Slann.
+- Rosters for all Third Season teams plus the Spike! 22 Sevens additions: positionals, QTY limits, cost, MA/ST/AG/PA/AV, skills, primary/secondary categories, special rules (Bribery & Corruption, Masters of Undeath…). 31 Sevens rosters were checked against bbroster.com (the league's roster source of truth), incl. NAF Slann. Official errata are applied on top, up to the *Designer's Commentary November 2026* (published 2026-12-09): Deathroller 120k, Bretonnian Knight Catcher Hit and Run and 90k, Grail Knight ST 4 and 100k, Orc Big Un Blocker General skills secondary only. Players take stats, skills and base cost from the roster, so existing teams follow the update; past advancements keep the value they were bought at.
 - Skill list with categories. Skill chips link to the skill on bloodbowlbase.
 - Sevens tables: injury and casualty (Verfassung D16), kick-off events, weather, Prayers to Nuffle (D16), Expensive Mistakes, inducements and prices.
 - The full rules reference is in the app (📖 Rules tab), so every table and sequence is at hand during a game.

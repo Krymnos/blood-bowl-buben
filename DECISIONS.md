@@ -5,7 +5,7 @@
 | Topic | Decision |
 |---|---|
 | Ruleset base | Verfassung Vol. 3 → Sevens (Spike! 22) → Third Season Edition |
-| Rosters | **bbroster.com Sevens rosters are the source of truth** (tiers, leagues, skill categories, NAF Slann). Position names and skill wording stay as in the rulebook data. |
+| Rosters | **bbroster.com Sevens rosters are the source of truth** (tiers, leagues, skill categories, NAF Slann). Position names and skill wording stay as in the rulebook data. **Official errata (GW Designer's Commentary) are applied on top**, even before bbroster.com catches up; last applied: November 2026 (published 2026-12-09). Its new Prayers to Nuffle price (25k) doesn't matter here: Prayers aren't on the Verfassung's inducement list. |
 | Draft | 600k, 7–11 players, 0–4 positionals, re-rolls 100k, Leader forbidden. **After the draft an extra re-roll costs 200k (editable), but it still counts 100k in team value.** **Left-over budget is lost: the treasury is 0 for the first game** ("Finish draft" button, or automatic at the first match). |
 | Staff | 0-3 Assistant Coaches 20k, 0-6 Cheerleaders 20k, 0-1 Apothecary 80k, 0-1 Goblin lawyer 30k (keeps one scouted player per season). 1 free Dedicated Fan, not in team value. |
 | Star Player | One per team roster (name + fee entered by hand; details are in a separate league document). Hired in pre-match step 0 and paid from the treasury; each Werbetrommel refunds 50k of it. |

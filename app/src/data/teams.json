@@ -275,6 +275,7 @@
     "skills": [
      "Catch",
      "Dauntless",
+     "Hit and Run",
      "Nerves of Steel"
     ],
     "primary": [
@@ -284,7 +285,7 @@
     "secondary": [
      "S"
     ],
-    "cost": 85000
+    "cost": 90000
    },
    {
     "name": "Bretonnian Knight Thrower",
@@ -323,7 +324,7 @@
     "min": 0,
     "max": 2,
     "ma": 7,
-    "st": 3,
+    "st": 4,
     "ag": "3+",
     "pa": "4+",
     "av": "10+",
@@ -339,7 +340,7 @@
     "secondary": [
      "A"
     ],
-    "cost": 95000
+    "cost": 100000
    }
   ]
  },
@@ -1311,7 +1312,7 @@
     "secondary": [
      "G"
     ],
-    "cost": 170000
+    "cost": 120000
    }
   ]
  },
@@ -3739,12 +3740,12 @@
      "Unsteady"
     ],
     "primary": [
-     "G",
      "S"
     ],
     "secondary": [
      "A",
-     "D"
+     "D",
+     "G"
     ],
     "cost": 95000
    },
